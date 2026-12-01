@@ -201,24 +201,56 @@ After every roll, owners of domains on third-party DNS need the new record. Unti
 
 ### Publishing in bulk
 
-To publish the active selector's record on every mail domain of every site with mail enabled, read the selector and key once, then add the record wherever it is missing:
+First confirm the selector and key. `dkim:selector` should print the selector you expect and `dkim:key` should print a long key. If the key is empty, the record would publish an empty key, which receivers treat as revoked: turn on signing and wait for Bootstrapper to finish before going on.
 
 ```bash
-yum install -y jq
-SELECTOR="$(cpcmd dkim:selector)"
-KEY="$(cpcmd dkim:key)"
-cpcmd -o json admin:collect null '[mail.enabled:1]' | jq -r 'keys[]' | while read -r SITE ; do
-    cpcmd -d "$SITE" -o json email:list-virtual-transports | jq -r '.[]' | while read -r DOMAIN ; do
-        if [[ "$(cpcmd -d "$SITE" dns:record-exists "$DOMAIN" "$SELECTOR._domainkey" TXT)" == "1" ]]; then
-            continue
-        fi
-        echo "Adding $SELECTOR._domainkey.$DOMAIN"
-        cpcmd -d "$SITE" dns:add-record "$DOMAIN" "$SELECTOR._domainkey" TXT "v=DKIM1; k=rsa; p=$KEY"
-    done
-done
+cpcmd dkim:selector
+cpcmd dkim:key
 ```
 
-`email:list-virtual-transports` lists the domains a site receives mail for. Sites whose DNS ApisCP does not manage report an error and need the record added by hand; see [Domains on third-party DNS](#domains-on-third-party-dns).
+Then create `dkim.php` in `/usr/local/apnscp`. It adds the active selector's record to every domain that receives mail on the server and does not have the record yet, and stops if there is no key:
+
+```php
+<?php
+    include __DIR__ . '/lib/CLI/cmd.php';
+
+    $afi = \apnscpFunctionInterceptor::factory(\Auth::context(\Auth::get_admin_login()));
+    $selector = $afi->dkim_selector();
+    $key = $afi->dkim_key();
+    if (!$key) {
+        fatal("No key for selector %s. Enable DKIM signing and wait for Bootstrapper.", $selector);
+    }
+
+    (new \Opcenter\Dns\Bulk)->add(new \Opcenter\Dns\Record('_dummy_zone.com', [
+        'name'      => "$selector._domainkey",
+        'rr'        => 'TXT',
+        'parameter' => "v=DKIM1; k=rsa; p=$key"
+    ]), function (\apnscpFunctionInterceptor $afi, \Opcenter\Dns\Record $r) {
+        // only domains that receive mail here and lack the record
+        return $afi->email_transport_exists($r->getZone()) &&
+            !$afi->dns_record_exists($r->getZone(), $r['name'], 'TXT');
+    });
+```
+
+Run it with `env DEBUG=1 apnscp_php dkim.php`. Sites whose DNS ApisCP does not manage are skipped and need the record added by hand; see [Domains on third-party DNS](#domains-on-third-party-dns).
+
+If something goes wrong, this script removes the selector's record from every mail domain:
+
+```php
+<?php
+    include __DIR__ . '/lib/CLI/cmd.php';
+
+    $afi = \apnscpFunctionInterceptor::factory(\Auth::context(\Auth::get_admin_login()));
+    $selector = $afi->dkim_selector();
+
+    (new \Opcenter\Dns\Bulk)->remove(new \Opcenter\Dns\Record('_dummy_zone.com', [
+        'name'      => "$selector._domainkey",
+        'rr'        => 'TXT',
+        'parameter' => ''
+    ]), function (\apnscpFunctionInterceptor $afi, \Opcenter\Dns\Record $r) {
+        return $afi->email_transport_exists($r->getZone());
+    });
+```
 
 ::: tip Bulk DNS modifications
 DNS records may be updated en masse, such as DMARC updates, using a simple PHP script. See [Bulk record management](DNS.md#bulk-record-management) in DNS.md.
