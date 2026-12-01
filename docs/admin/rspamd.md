@@ -104,9 +104,13 @@ Two components are required for DKIM:
 - valid DNS TXT record named as `<SELECTOR>._domainkey`
 - `DKIM-Signature` header that stores a signature of one or more headers in their original form
 
-A **selector** may be any alphanumeric sequence of at least 1 and fewer than 16 characters. Selector names are encoded in `DKIM-Signature` as the `s=` parameter. A default selector named `dkim` is used. A new selector may be created using `dkim:roll($selector = null)` *omitting selector adds a digit to the selector name*. Rolling a selector creates a new selector, but does not delete the previous selector. This previous selector may be expired (deleted from DNS) using `dkim:expire($selector)`. 
+A **selector** is the name of a key. It appears in the `DKIM-Signature` header as `s=` and in DNS as the first part of the record name. Any alphanumeric name of 1 to 16 characters works. The default is `dkim`; `s202612` below is only an example. One key signs mail for every site on the server, so every domain publishes the same record under its own name:
 
-Selectors should be rotated periodically - every 6 months at most and previous selectors should be expired after 7 days.
+| Name | Type | Value |
+| ---- | ---- | ----- |
+| `<SELECTOR>._domainkey.<DOMAIN>` | TXT | `v=DKIM1; k=rsa; p=<PUBLIC KEY>` |
+
+### Enabling DKIM
 
 DKIM requires rspamd, which can work cooperatively with [SpamAssassin](SpamAssassin.md) or independently.
 
@@ -117,17 +121,104 @@ cpcmd scope:set mail.spam-filter rspamd
 cpcmd scope:set mail.rspamd-piggyback true
 ```
 
-Next, enable DKIM signing. Once DKIM is configured for the server, setup a DKIM key for all participating sites using `dkim:roll`.
+Then turn on signing. This creates a key under the default selector, but does not publish it in DNS yet.
 
 ```bash
 cpcmd scope:set mail.dkim-signing true
 sleep 5
 # Wait for ansible-playbook to complete
 while pgrep -f ansible-playbook ; do sleep 1 ; done
-# Enabling debug shows batch operation
-env DEBUG=1 cpcmd dkim:roll DKIM2021
 ```
-A new key will be created under `/var/lib/rspamd/dkim/global.DKIM2021.key`. To note, `global` is the domain name (special usage) and `DKIM2021` selector name.
+
+Turning on signing does not add any DNS records. Publish them one of two ways.
+
+Roll to a selector of your choosing. This creates its key, switches signing to it and adds its record to every domain that receives mail on the server and whose DNS ApisCP manages, through its own DNS or a [DNS provider](DNS.md) such as Cloudflare. The work happens in the background and takes a minute or two.
+
+```bash
+# Enabling debug shows batch operation
+env DEBUG=1 cpcmd dkim:roll s202612
+```
+
+Or keep the default selector `dkim` and publish its record site by site with `dkim:enable`:
+
+```bash
+cpcmd -d example.com dkim:enable
+```
+
+To do every site at once, see [Publishing in bulk](#publishing-in-bulk).
+
+Domains added later get the record when their mail records are created, the same as MX and SPF.
+
+### Checking it works
+
+`dkim:selector` prints the selector rspamd signs with right now. It should be the name you rolled to; `dkim` means no roll has finished yet.
+
+```bash
+cpcmd dkim:selector
+s202612
+```
+
+`dkim:key` prints the public half of that selector's key as one line of base64. This is the part of the DNS record after `p=`. If it prints nothing, DKIM signing is off or the key has not been created yet.
+
+```bash
+cpcmd dkim:key
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv22/cfp6wRsy8fQXVyDHyvcfsmr8bstn6N0pwyqrNvXK52UUI/M6y/YcBSFzjZobCTvXuwamx+DPpUqySiyGf5P9cfLqI+3SOPoZ/iWVtdZIOkpR/XFJ34SWwqct9Q8JUXGEbkD/SXQkGFxCB02mD8FIM0Oybz5B4oR1uR4Eei2PzAYz3SjBhLXyja6Leaf7lgBB97UHLZNpfTnK/ruluP1asR+D1CyIYtka2AR8nXtsuMrbSm/4v3yEjUi6Q30OTZCuxV+HE2GOEGCug9cU2HFgXMpQhlCiMssO03gCacR1lYc2iYorRypKoViFsfw0FOHVGYdnqvNKqQa+d/yI1wIDAQAB
+```
+
+Look the record up for one of your domains. It should print `v=DKIM1; k=rsa; p=` followed by the same key:
+
+```bash
+dig +short TXT s202612._domainkey.example.com
+```
+
+Then send a message to an outside mailbox and look for `dkim=pass` in its `Authentication-Results` header.
+
+`cpcmd -d example.com dkim:enable` publishes the record for a single site, for example one whose record was removed by hand.
+
+### Domains on third-party DNS
+
+When a domain's DNS is hosted somewhere ApisCP does not manage, such as the registrar or the owner's own Cloudflare account, ApisCP cannot add the record. Ask the domain's owner to add it with their DNS provider.
+
+For example, with the selector `s202612`, the domain `example.com` and the key printed above, the owner adds a TXT record named `s202612._domainkey` (some providers want the full name, `s202612._domainkey.example.com`) with this value, entered as one string:
+
+```
+v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv22/cfp6wRsy8fQXVyDHyvcfsmr8bstn6N0pwyqrNvXK52UUI/M6y/YcBSFzjZobCTvXuwamx+DPpUqySiyGf5P9cfLqI+3SOPoZ/iWVtdZIOkpR/XFJ34SWwqct9Q8JUXGEbkD/SXQkGFxCB02mD8FIM0Oybz5B4oR1uR4Eei2PzAYz3SjBhLXyja6Leaf7lgBB97UHLZNpfTnK/ruluP1asR+D1CyIYtka2AR8nXtsuMrbSm/4v3yEjUi6Q30OTZCuxV+HE2GOEGCug9cU2HFgXMpQhlCiMssO03gCacR1lYc2iYorRypKoViFsfw0FOHVGYdnqvNKqQa+d/yI1wIDAQAB
+```
+
+Once it is added, `dig +short TXT s202612._domainkey.example.com` from any machine returns the value.
+
+### Rotating keys
+
+Roll to a new selector at least every 6 months. `cpcmd dkim:roll` without a name adds one to the number at the end of the current selector, so `s202612` becomes `s202613`. The previous selector stays in DNS so mail signed before the roll still verifies; remove it a week later:
+
+```bash
+cpcmd dkim:roll
+# a week later
+cpcmd dkim:expire s202612
+```
+
+After every roll, owners of domains on third-party DNS need the new record. Until they add it, their mail fails DKIM.
+
+### Publishing in bulk
+
+To publish the active selector's record on every mail domain of every site with mail enabled, read the selector and key once, then add the record wherever it is missing:
+
+```bash
+yum install -y jq
+SELECTOR="$(cpcmd dkim:selector)"
+KEY="$(cpcmd dkim:key)"
+cpcmd -o json admin:collect null '[mail.enabled:1]' | jq -r 'keys[]' | while read -r SITE ; do
+    cpcmd -d "$SITE" -o json email:list-virtual-transports | jq -r '.[]' | while read -r DOMAIN ; do
+        if [[ "$(cpcmd -d "$SITE" dns:record-exists "$DOMAIN" "$SELECTOR._domainkey" TXT)" == "1" ]]; then
+            continue
+        fi
+        echo "Adding $SELECTOR._domainkey.$DOMAIN"
+        cpcmd -d "$SITE" dns:add-record "$DOMAIN" "$SELECTOR._domainkey" TXT "v=DKIM1; k=rsa; p=$KEY"
+    done
+done
+```
+
+`email:list-virtual-transports` lists the domains a site receives mail for. Sites whose DNS ApisCP does not manage report an error and need the record added by hand; see [Domains on third-party DNS](#domains-on-third-party-dns).
 
 ::: tip Bulk DNS modifications
 DNS records may be updated en masse, such as DMARC updates, using a simple PHP script. See [Bulk record management](DNS.md#bulk-record-management) in DNS.md.
