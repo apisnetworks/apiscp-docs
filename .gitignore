@@ -10,5 +10,5 @@ test/e2e/reports
 selenium-debug.log
 .env
 .idea
-.temp
-docs/.vuepress/dist
+docs/.vitepress/dist
+docs/.vitepress/cache

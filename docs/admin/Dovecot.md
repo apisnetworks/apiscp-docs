@@ -25,7 +25,7 @@ cpcmd scope:set cp.bootstrapper dovecot_enable_zlib_storage true
 upcp -sb mail/configure-dovecot
 ```
 
-Note, in doing so, it is no longer possible for `sa-learn` or `rspamc` to read these messages without decompressing. Moreover, [maildrop](LDA.md) does not perform compression prior to delivery. A separate filter rule to compress mail on delivery can be added to [siteXX/fst/etc/maildrop](CONVENTIONS.md) as well as `FILESYSTEMTEMPLATE/siteinfo/etc/maildroprc` with the following rule:
+Note, in doing so, it is no longer possible for `sa-learn` or `rspamc` to read these messages without decompressing. Moreover, [maildrop](LDA.md) does not perform compression prior to delivery. A separate filter rule to compress mail on delivery can be added to [siteXX/fst/etc/maildrop](../CONVENTIONS.md) as well as `FILESYSTEMTEMPLATE/siteinfo/etc/maildroprc` with the following rule:
 
 ```
 xfilter "gzip -c"

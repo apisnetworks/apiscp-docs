@@ -23,5 +23,5 @@ o conf makepl_arg INSTALLDIRS=vendor
 o conf commit
 ```
 
-Perl modules will install under `/usr/share/perl5`, which is relocated to `/.socket/perl5/share`, a special [shared path](Filesystem.md) for system files.
+Perl modules will install under `/usr/share/perl5`, which is relocated to `/.socket/perl5/share`, a special [shared path](../Filesystem.md) for system files.
 

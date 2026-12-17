@@ -14,7 +14,7 @@ Where the key is created within Hetzner. See Hetzner: [Getting Started](https://
 
 Hetzner may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://docs.apiscp.com/admin/Scopes). When adding a site in Nexus or [AddDomain](https://docs.apiscp.com/admin/Plans/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
-In a multi-user environment, [Keyring](../Authentication.md#Keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
+In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 
 ```bash
 cpcmd scope:set dns.default-provider hetzner
@@ -25,7 +25,7 @@ cpcmd scope:set dns.default-provider-key '21KUB...tIYvUSq'
 ::: warning 
 Note that it is not safe to set this value directly in config.ini as a server-wide default in untrusted multiuser environments. A user with panel access can retrieve your key `common_get_service_value dns key` or even using Javascript in the panel, `apnscp.cmd('common_get_service_value',['dns','key'], {async: false})`.
 
-Implicit [Keyring](../../Authentication.md#Keyring) encoding masks the actual value using a server secret. 
+Implicit [Keyring](../Authentication.md#keyring) encoding masks the actual value using a server secret. 
 :::
 
 ## Components

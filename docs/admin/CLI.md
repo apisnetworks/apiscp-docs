@@ -3,7 +3,7 @@ title: Helpers
 ---
 ApisCP provides a variety of command-line helpers that allow you to interact with your accounts. For example, you may want to put the panel in [headless mode](https://github.com/apisnetworks/apnscp-playbooks#toggling-headless-mode), which disables web-based access, automate account management, or even too run a command as another site.
 
-All helpers live under `{{ $themeConfig.APNSCP_ROOT }}/bin`. All commands except for `cpcmd` must be run as root. `sudo su -` is a quick way to become root if you aren't already.
+All helpers live under `/usr/local/apnscp/bin`. All commands except for `cpcmd` must be run as root. `sudo su -` is a quick way to become root if you aren't already.
 
 ::: tip
 *Domain binaries: AddDomain, EditDomain, DeleteDomain, ActivateDomain, and SuspendDomain are covered in [Plans.md](Plans.md). ImportDomain and ExportDomain are covered in [Migrations.md](Migrations.md). This document covers other helpers.
@@ -156,7 +156,7 @@ get_site_id example.com
 ```
 
 ## Scripts
-All ApisCP scripts are available under `{{ $themeConfig.APNSCP_ROOT }}/bin/scripts`. All scripts make use of the ApisCP CLI framework and require invocation with `apnscp_php` to operate.
+All ApisCP scripts are available under `/usr/local/apnscp/bin/scripts`. All scripts make use of the ApisCP CLI framework and require invocation with `apnscp_php` to operate.
 
 ### backup_dbs.php
 
@@ -228,7 +228,7 @@ Similar to mapCheck.php, scans a system for inconsistencies in UID/GID attached 
 
 Build PHP for ApisCP. To run, change into PHP source directory, then run:
 
-`{{ $themeConfig.APNSCP_ROOT }}/build/php/php.config`
+`/usr/local/apnscp/build/php/php.config`
 
 PHP will be built with ApisCP module requirements.
 

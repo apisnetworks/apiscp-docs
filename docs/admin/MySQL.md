@@ -38,7 +38,7 @@ upcp -sb mysql/install
 
 **New in 3.2.6**
 
-Both MySQL and PostgreSQL have a double throw safety switch built into [service metadata](Glossary.md#metadata). To remove databases and access rights, both *enabled* and *dbaseprefix* must be disabled/nulled respectively.
+Both MySQL and PostgreSQL have a double throw safety switch built into [service metadata](../GLOSSARY.md#metadata). To remove databases and access rights, both *enabled* and *dbaseprefix* must be disabled/nulled respectively.
 
 ```bash
 EditDomain -c mysql,enabled=0 -c mysql,dbaseprefix=None -D domain.com

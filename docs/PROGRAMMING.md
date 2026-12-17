@@ -382,7 +382,7 @@ Given the propensity for conflicts to exist between multiple modules, it is reco
 
 All apps are located under `apps/`. The "App ID" is the folder under which the application is located. A sample application named "test" is bundled with ApisCP. A controller must be named after the App ID and end in ".php". The default view may be named after the App ID and end in ".tpl" or located as views/index.blade.php if using Blade.
 
-::: warn Naming restrictions
+::: warning Naming restrictions
 Apps may not have underscore ("_") in the name. autoload will automatically convert - to _ during namespace resolution. Use "-" as a delimiter, which is URL-friendly.
 :::
 

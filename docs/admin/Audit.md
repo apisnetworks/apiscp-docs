@@ -2,7 +2,7 @@
 
 [Fortification](Fortification.md) runs PHP as its own user. Keeping a separate, non-privileged system user provides several benefits over same-user operation which is common in competing control panels.
 
-A separate user is created when the [service parameter]() `apache`,`webuser` is a value other than `None` or the account username (`siteinfo`,`admin_user`). ApisCP only supports two values at this time, `apache` and `None`.
+A separate user is created when the [service parameter](Plans.md) `apache`,`webuser` is a value other than `None` or the account username (`siteinfo`,`admin_user`). ApisCP only supports two values at this time, `apache` and `None`.
 
 Assume a two-user account consisting of `myadmin`, and `tom`. `myadmin` is the primary user. `root` represents protected system files. `apache` is the web user. Following recommended defaults in a Fortification profile, a filesystem may contain the following ownership.
 
@@ -34,7 +34,7 @@ Next, disable Fortification to allow plugin installation in the GUI.
  cpcmd -d mytestdomain.test webapp:fortify mytestdomain.test '' min
 ```
 
-[classic-widgets]() will install without prompting for FTP authentication. Ownership is *apache*, which is the PHP pool owner.
+[classic-widgets](https://wordpress.org/plugins/classic-widgets/) will install without prompting for FTP authentication. Ownership is *apache*, which is the PHP pool owner.
 
 ![Installing classic-widget without FTP](./images/audit-classic-widget-install.mp4)
 

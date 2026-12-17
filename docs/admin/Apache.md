@@ -77,7 +77,7 @@ cpcmd scope:set apache.cachetype explicit
 
 ## Site templates
 
-Each site created generates its HTTP configuration from the template service path, `resources/templates/apache/`.  Templates may be overrode by creating the corresponding structure in `config/custom` (see [Customization.md](Customization.md)). 
+Each site created generates its HTTP configuration from the template service path, `resources/templates/apache/`.  Templates may be overrode by creating the corresponding structure in `config/custom` (see [Customization.md](Customizing.md)). 
 
 Run `EditDomain --rebuild --all` after making changes to update configuration for all sites.
 
@@ -138,7 +138,7 @@ Limits may be overriden on a per-site basis by setting `RequestReadTimeout` in *
 
 ### Resource monopolization
 
-cgroups are an optional service to enforce [resource limits](Resource%20enforcements.md). Limits may be imposed by setting **cgroup**,**enabled**=1. CPU, memory, PID, and IO limits are tracked. Resource limits provide a secondary effect by stymying DDoS attacks that may fall under the threshold of [mod_evasive](Evasive.md). For example, consider a distributed attack of over 10,000 machines each sending 2 requests per second - 20,000 requests per second will quickly swamp a server without necessarily triggering Evasive limits.
+cgroups are an optional service to enforce [resource limits](Resource%20enforcement.md). Limits may be imposed by setting **cgroup**,**enabled**=1. CPU, memory, PID, and IO limits are tracked. Resource limits provide a secondary effect by stymying DDoS attacks that may fall under the threshold of [mod_evasive](Evasive.md). For example, consider a distributed attack of over 10,000 machines each sending 2 requests per second - 20,000 requests per second will quickly swamp a server without necessarily triggering Evasive limits.
 
 Resource enforcement, when applied, prevent a site from creating excessive PHP-FPM workers to cope with swells or monopolizing CPU time slices thus making the server more egalitarian and sometimes too, allowing other reactive protection to act.
 

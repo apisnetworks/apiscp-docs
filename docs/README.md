@@ -1,8 +1,16 @@
 ---
-home: true
-tagline: Managing an ApisCP platform
-actionText: Get Started
-actionLink: /INSTALL/
+layout: home
+hero:
+  name: ApisCP
+  text: Documentation
+  tagline: Managing an ApisCP platform
+  actions:
+    - theme: brand
+      text: Get Started
+      link: /INSTALL
+    - theme: alt
+      text: Administration
+      link: /admin/CLI
 features:
 - title: Self-healing
   details: >-
@@ -13,7 +21,6 @@ features:
 - title: API driven design
   details: >-
    Everything in ApisCP revolves around its API, which can be called from the panel, command-line, or remotely.
-footer: Copyright © 2020 Apis Networks
 ---
 
 # Introduction

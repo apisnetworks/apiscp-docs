@@ -62,7 +62,7 @@ Passenger will restart automatically once the timer has elapsed (~2 minutes).
 
 All apps spindown processes if no activity is received after a fixed time (5 minutes). This behavior is consistent with PHP-FPM pool management. Unlike PHP however, there is no warm cache to resume code from making initialization sometimes expensive.
 
-Global idle shutdown may be modified by overriding `PassengerPoolIdleTime` in `/etc/httpd/conf/httpd-custom.conf` (see [Apache.md](Apache.md#configuration)).
+Global idle shutdown may be modified by overriding `PassengerPoolIdleTime` in `/etc/httpd/conf/httpd-custom.conf` (see [Apache.md](../Apache.md#configuration)).
 
 ```
 # Disable idle shutdowns

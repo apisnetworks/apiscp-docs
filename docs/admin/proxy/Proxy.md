@@ -14,7 +14,7 @@ cp-proxy is a reverse proxy that allows coordination between multiple, similar a
 
 ## Quickstart
 
-The following quickstart assumes a DNS-only or dev-only server that will not host any sites. These free licenses may be requested via [my.apiscp.com](https.my.apiscp.com). A DNS-only machine may be provisioned on a 1 GB machine using the following install command.
+The following quickstart assumes a DNS-only or dev-only server that will not host any sites. These free licenses may be requested via [my.apiscp.com](https://my.apiscp.com). A DNS-only machine may be provisioned on a 1 GB machine using the following install command.
 
 ```bash
 curl https://raw.githubusercontent.com/apisnetworks/apiscp-bootstrapper/master/bootstrap.sh | bash -s - -s use_robust_dns='true' -s always_permit_panel_login='true' -s has_dns_only='true' -s has_low_memory='true' -s dns_default_provider='null' -s anyversion_node='true' -s system_hostname='cp.mydomain.com' -s apnscp_admin_email='blackhole@apiscp.com' -s php_enabled='true'
@@ -114,7 +114,7 @@ done
 ```
 ### Passing IP address
 
-All requests pass `X-Forwarded-For`, which is the client address. Each ApisCP panel installation **must be configured** to trust the cp-proxy server's data. Failure to do so will result in incorrect brute-force protection applied via [Anvil](../SECURITY.md#remote-access) or worse, IP spoofing by a malicious actor.
+All requests pass `X-Forwarded-For`, which is the client address. Each ApisCP panel installation **must be configured** to trust the cp-proxy server's data. Failure to do so will result in incorrect brute-force protection applied via [Anvil](../../SECURITY.md#remote-access) or worse, IP spoofing by a malicious actor.
 
 On all instances that accept traffic from cp-proxy **besides cp-proxy**, set *[core]* => *http_trusted_forward* assuming cp-proxy has the IP address 1.2.3.4:
 

@@ -171,7 +171,7 @@ cpcmd -o json -d $SITE common:load-preferences | jq -r '.webapps.paths[] | selec
 ```
 
 ## Non-collect commands
-The following commands are powerful oversimplifications in ApisCP that are a starting point to explore more complex tasks in ApisCP. [Programming.md](Programming.md) covers advanced topics.
+The following commands are powerful oversimplifications in ApisCP that are a starting point to explore more complex tasks in ApisCP. [Programming.md](../PROGRAMMING.md) covers advanced topics.
 
 1. **letsencrypt:append** *array $names*, *bool $verifyip = true*  
    *Example:* `cpcmd -d domain.com letsencrypt:append '[newdomain.com,www.newdomain.com]'`  

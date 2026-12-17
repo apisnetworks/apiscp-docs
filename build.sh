@@ -4,10 +4,11 @@
 set -e
 
 # build
-yarn docs:build
+npm ci
+npm run docs:build
 
 # navigate into the build output directory
-cd docs/.vuepress/dist
+cd docs/.vitepress/dist
 
 # if you are deploying to a custom domain
 echo 'docs.apiscp.com' > CNAME

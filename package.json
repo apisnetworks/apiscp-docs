@@ -1,40 +1,26 @@
 {
-  "scripts": {
-    "docs:check": "markdownlint docs/*.md docs/admin/**/*.md && prettier --list-different --write \"docs/admin/**/*.md docs/*.{js,json,css,scss,vue,md}\"",
-    "docs:dev": "vuepress dev docs --port=${PORT:-8080} --temp .temp --debug",
-    "dev": "npm run docs:dev",
-    "docs:build": "vuepress build docs",
-    "linkcheck": "linkcheck :${PORT:-8080} -e",
-    "docs:link-check": "npm run docs:build && start-server-and-test 'http-server ./docs/.vuepress/dist --silent -o http://localhost:${PORT:-8080}?' ${PORT:-8080} linkcheck"
-  },
-  "name": "apnscp-vuepress",
-  "version": "1.0.0",
+  "name": "apiscp-docs",
+  "version": "2.0.0",
   "description": "ApisCP documentation",
-  "main": "index.js",
-  "author": "",
+  "private": true,
+  "type": "module",
   "license": "ISC",
-  "dependencies": {
-    "@vuepress/plugin-active-header-links": "^1.8.2",
-    "@vuepress/plugin-back-to-top": "^1.8.2",
-    "@vuepress/plugin-google-analytics": "^1.8.2",
-    "@vuepress/plugin-medium-zoom": "^1.8.2",
-    "@vuepress/plugin-pwa": "^1.8.2",
-    "eslint": "^8.4.1",
-    "markdown-it-deflist": "^2.1.0",
-    "markdownlint-cli": "^0.37.0",
-    "minimist": "^1.2.5",
-    "stylelint": "^14.1.0",
-    "vue": "^2.7",
-    "vuepress": "^1.9.10",
-    "vuepress-plugin-alias": "^1.0.0-beta",
-    "vuepress-plugin-clean-urls": "^1.1.2",
-    "vuepress-plugin-disqus": "^0.2.0",
-    "vuepress-plugin-reading-time": "^0.1.1",
-    "yarn": "^1.22.17"
+  "scripts": {
+    "docs:dev": "vitepress dev docs --port ${PORT:-8080}",
+    "dev": "npm run docs:dev",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs --port ${PORT:-8080}",
+    "docs:check": "markdownlint docs/*.md docs/admin/**/*.md && prettier --list-different --write \"docs/admin/**/*.md docs/*.{js,json,css,scss,vue,md}\"",
+    "linkcheck": "linkcheck :${PORT:-8080} -e",
+    "docs:link-check": "npm run docs:build && start-server-and-test 'npm run docs:preview' ${PORT:-8080} linkcheck"
   },
   "devDependencies": {
-    "http-server": "^14.1.0",
-    "linkcheck-bin": "^2.0.20",
-    "start-server-and-test": "^2.0.3"
+    "linkcheck-bin": "^3.0.0-2",
+    "markdown-it-deflist": "^4.0.0",
+    "markdownlint-cli": "^0.48.0",
+    "medium-zoom": "^1.1.2",
+    "start-server-and-test": "^2.1.5",
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.47"
   }
 }

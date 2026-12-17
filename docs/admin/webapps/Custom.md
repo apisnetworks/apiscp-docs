@@ -24,7 +24,7 @@ Next, tell ApisCP to load a new module called "demo2" and new Web App called "de
 \Module\Support\Webapps::registerApplication('demo', \apisnetworks\demo\Demo::class);
 ```
 
-Looking at the directory layout, `views/` and `lib/` are the only required components. views contain all [Blade templates](PROGRAMMING.md#laravel-integration), including optional email templates. All files are optional, but encouraged to give an application personalization.
+Looking at the directory layout, `views/` and `lib/` are the only required components. views contain all [Blade templates](../../PROGRAMMING.md#laravel-integration), including optional email templates. All files are optional, but encouraged to give an application personalization.
 
 ```
 demo

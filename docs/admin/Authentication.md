@@ -3,7 +3,7 @@
 ## Keyring
 **New in 3.2.42**
 
-Sensitive data may be stored using the **keyring** API. Keyring values are encrypted using AES-256-GCM whose digest is derived from **[auth]** => *secret* within [config.ini](Customizing/#apiscp-configuration). Encoded values are stored within `config/auth.yaml` and may be referenced by supporting modules using `keyring:index` notation. A common usage of Keyring is to protect API keys attached to accounts from access by secondary users.
+Sensitive data may be stored using the **keyring** API. Keyring values are encrypted using AES-256-GCM whose digest is derived from **[auth]** => *secret* within [config.ini](Customizing.md#apiscp-configuration). Encoded values are stored within `config/auth.yaml` and may be referenced by supporting modules using `keyring:index` notation. A common usage of Keyring is to protect API keys attached to accounts from access by secondary users.
 ```bash
 # Create a new keyring value
 cpcmd keyring:set dns.hetzner 'my-secret-api-key'

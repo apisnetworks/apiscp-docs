@@ -1,0 +1,68 @@
+/**
+ * ApisCP brand palette, carried over from the VuePress theme
+ * ($accentColor = #169a84)
+ */
+:root {
+  --vp-c-brand-1: #127e6c;
+  --vp-c-brand-2: #169a84;
+  --vp-c-brand-3: #1ba791;
+  --vp-c-brand-soft: rgba(22, 154, 132, 0.14);
+
+  --vp-c-tip-1: var(--vp-c-brand-1);
+  --vp-c-tip-2: var(--vp-c-brand-2);
+  --vp-c-tip-3: var(--vp-c-brand-3);
+  --vp-c-tip-soft: var(--vp-c-brand-soft);
+
+  --vp-nav-bg-color: #f0f5f4;
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #118975 30%, #1ba791);
+}
+
+.dark {
+  --vp-c-brand-1: #2fc4aa;
+  --vp-c-brand-2: #1ba791;
+  --vp-c-brand-3: #169a84;
+  --vp-c-brand-soft: rgba(47, 196, 170, 0.16);
+  --vp-nav-bg-color: #1b1d20;
+}
+
+/* logo is white-on-transparent; give it the brand gradient backdrop */
+.VPNavBarTitle .logo {
+  background: radial-gradient(#118975, #1ba791);
+  border-radius: 5px;
+  padding: 2px;
+}
+
+/* sidebar group headings in black, as before */
+.VPSidebarItem.level-0 > .item > .text,
+.VPSidebarItem.level-0 > .item .text {
+  color: var(--vp-c-text-1);
+}
+
+/* definition lists (markdown-it-deflist) */
+.vp-doc dt {
+  font-weight: 600;
+  margin-top: 1rem;
+}
+.vp-doc dd {
+  margin-left: 1.5rem;
+}
+
+/* medium-zoom overlay above nav */
+.medium-zoom-overlay,
+.medium-zoom-image--opened {
+  z-index: 999;
+}
+
+/* drawio SVG exports are drawn on white; keep them legible in dark mode */
+.dark .vp-doc img[src$='.svg'] {
+  background: #fff;
+  border-radius: 6px;
+  padding: 4px;
+}
+
+/* README body content below the home hero/features */
+.VPHome .vp-doc {
+  margin-top: 3rem;
+}

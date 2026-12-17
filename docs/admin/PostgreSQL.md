@@ -17,7 +17,7 @@ When a prefix is changed, all authentication details must be updated to referenc
 
 ## Enabling remote connections
 
-`data_center_mode` is a [Bootstrapper](Bootstrapper.md) setting that opens remote access to PostgreSQL. Once opened, PostgreSQL is protected by [Rampart](Rampart.md). `data_center_mode` opens up remote PostgreSQL access in addition to a slew of other features. If you'd like to just open PostgreSQL, use the **pgsql.remote-access** [Scope](Scopes.md).
+`data_center_mode` is a [Bootstrapper](Bootstrapper.md) setting that opens remote access to PostgreSQL. Once opened, PostgreSQL is protected by [Rampart](../FIREWALL.md). `data_center_mode` opens up remote PostgreSQL access in addition to a slew of other features. If you'd like to just open PostgreSQL, use the **pgsql.remote-access** [Scope](Scopes.md).
 
 ## io_uring
 **New in 3.2.49**
@@ -37,7 +37,7 @@ upcp -sb pgsql/install
 
 **New in 3.2.6**
 
-Both MySQL and PostgreSQL have a double throw safety switch built into [service metadata](Glossary.md#metadata). To remove databases and access rights, both *enabled* and *dbaseprefix* must be disabled/nulled respectively.
+Both MySQL and PostgreSQL have a double throw safety switch built into [service metadata](../GLOSSARY.md#metadata). To remove databases and access rights, both *enabled* and *dbaseprefix* must be disabled/nulled respectively.
 
 ```bash
 EditDomain -c pgsql,enabled=0 -c pgsql,dbaseprefix=None -D domain.com

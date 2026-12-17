@@ -176,7 +176,7 @@ Plans are covered later in this section. Note the behavior when changing plans i
 
 ### API access
 
-`admin:edit_site(string $site, array $opts = [], array $flags = []): bool` allows editing of sites. See [API.md](API.md) for implementing API access.
+`admin:edit_site(string $site, array $opts = [], array $flags = []): bool` allows editing of sites. See [API usage](#api-usage) for implementing API access.
 
 ### Double-throw safety switches
 
@@ -249,7 +249,7 @@ Likewise to target this site suspended over 30 days ago, `DeleteDomain --dry-run
 
 ### API access
 
-`admin:delete-site(?string $site, array $flags = []): bool` allows deletion of sites. See [API.md](API.md) for implementing API access.
+`admin:delete-site(?string $site, array $flags = []): bool` allows deletion of sites. See [API usage](#api-usage) for implementing API access.
 
 Passing null to $site and [since:timespec] to $flags allows deletion of suspended sites suspended timespec ago. Specify a timespec of "now" to delete all suspended sites. For example to show what sites would be deleted from the shell,
 
@@ -269,7 +269,7 @@ When a billing invoice is specified any site that possesses this identifier eith
 **New in 3.2.5**
 `--reason=reason` may be used to specify a suspension reason.
 
-`--template=NAME`, if specified, uses the template *NAME* to refer to a template under `resources/templates/opcenter/suspension`. The reason value is passed to the template as `$reason`. This may be [customized](Customization.md).
+`--template=NAME`, if specified, uses the template *NAME* to refer to a template under `resources/templates/opcenter/suspension`. The reason value is passed to the template as `$reason`. This may be [customized](Customizing.md).
 
 If a suspension reason is provided, the customer, upon login to panel UI will be shown this reason. Reason may be adjusted by setting *[auth]* => *show_suspension_reason* to false (see [Tuneables.md](Tuneables.md)).
 
@@ -277,7 +277,7 @@ Likewise if a suspension reason is given, `DeleteDomain` accepts `--match=word` 
 
 ### API access
 
-`admin:deactivate-site(string $site, array $flags = []): bool` allows suspension of sites. See [API.md](API.md) for implementing API access. $site may be any site identifier or billing invoice.
+`admin:deactivate-site(string $site, array $flags = []): bool` allows suspension of sites. See [API usage](#api-usage) for implementing API access. $site may be any site identifier or billing invoice.
 
 ## ActivateDomain
 
@@ -291,7 +291,7 @@ Where *apiscp-XYZ123* is a billing invoice assigned to the account via `-c billi
 
 ### API access
 
-`admin:activate-site(string $site): bool` allows reactivation of suspended sites. See [API.md](API.md) for implementing API access. $site may be any site identifier or billing invoice.
+`admin:activate-site(string $site): bool` allows reactivation of suspended sites. See [API usage](#api-usage) for implementing API access. $site may be any site identifier or billing invoice.
 
 # Plans
 

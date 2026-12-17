@@ -17,19 +17,19 @@ Several services work together. The table and diagram provide a summary of these
 
 | Service                         | Role                                                        |
 | ------------------------------- | ----------------------------------------------------------- |
-| [Postfix](SMTP.md)              | Receives and sends mail                                     |
+| [Postfix](Smtp.md)              | Receives and sends mail                                     |
 | [Dovecot](Dovecot.md)           | IMAP/POP3                                                   |
 | [rspamd](rspamd.md)             | Spam filtering, outbound milter (policy, DKIM)              |
 | [SpamAssassin](SpamAssassin.md) | Spam filtering, *does not provide outbound milter services* |
 | [Authlib](Authlib.md)           | Authentication library for LDA                              |
 | [maildrop](LDA.md)              | Local delivery agent                                        |
-| [PostSRSd](SMTP.md#srs)         | Sender rewriting scheme support for relayed mail            |
+| [PostSRSd](Smtp.md#srs)         | Sender rewriting scheme support for relayed mail            |
 | [Majordomo](Majordomo.md)       | Mailing list                                                |
 
 ![ApisCP mail stack](./images/mail-stack-diagram.svg)
 
 ::: details Postfix services
-`smtpd`, `postscreen`, `verify`, `virtual`, and `smtp` are internal Postfix services. You can learn more about these services in [SMTP.md](SMTP.md) or from Postfix's [documentation](http://www.postfix.org/documentation.html).
+`smtpd`, `postscreen`, `verify`, `virtual`, and `smtp` are internal Postfix services. You can learn more about these services in [SMTP.md](Smtp.md) or from Postfix's [documentation](http://www.postfix.org/documentation.html).
 :::
 
 ## Spam filters

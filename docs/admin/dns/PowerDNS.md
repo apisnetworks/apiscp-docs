@@ -321,7 +321,7 @@ upcp -sb software/powerdns
 
 As hinted above, placing PowerDNS behind Apache confers brute-force protection by mod_evasive. By default, 10 of the same requests in 2 seconds can trigger a brute-force block. Two solutions exist, either  raise the same-page request threshold or disable mod_evasive.
 
-Working off the example above *<Location /dns> ... </Location>*
+Working off the example above, `<Location /dns> ... </Location>`
 ```
 <Location /dns>
 	# Raise threshold to 30 same-page requests in 2 seconds

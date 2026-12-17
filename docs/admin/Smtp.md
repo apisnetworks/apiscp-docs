@@ -164,7 +164,7 @@ Without SRS a message from qux.com delivered to baz@bar.com that in turn forward
 At this time any message that arrives from a remote MTA will be rewritten with SRS. Any message originating from the server (excludes transitory forwards) will not be rewritten.
 
 ::: warning SRS replay
-SRS is vulnerable to specialized replay attacks to single addresses. While the exploitability benefit is limited, the server may be configured to auto-roll the secret. See [SECURITY.md](../../SECURITY.md#srs-replay).
+SRS is vulnerable to specialized replay attacks to single addresses. While the exploitability benefit is limited, the server may be configured to auto-roll the secret. See [SECURITY.md](../SECURITY.md#srs-replay).
 :::
 
 ### SRS address appears in From: field

@@ -36,7 +36,7 @@ When assigning IPs on a private network always use the internal IP address in th
 
 ### Assignment process
 
-Bootstrapper uses `apnscp_ip4_address` and `apnscp_ip6_address` in [apnscp-vars.yml]() to assign default IP addresses. If these values are unset, then `ansible_default_ipv4.address` and `ansible_default_ipv6.address` are used respectively. These values can be examined using Ansible:
+Bootstrapper uses `apnscp_ip4_address` and `apnscp_ip6_address` in [apnscp-vars.yml](Bootstrapper.md) to assign default IP addresses. If these values are unset, then `ansible_default_ipv4.address` and `ansible_default_ipv6.address` are used respectively. These values can be examined using Ansible:
 
 ```bash
 ansible localhost -m setup | grep -B10 -A10 'ipv[46]'

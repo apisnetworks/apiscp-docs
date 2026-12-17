@@ -164,7 +164,7 @@ A variety of failures can occur during installation. These are designed to help 
 ApisCP is robust enough to correct most failures. Contact help@apisnetworks.com if you have any questions.
 :::
 
-Bootstrapper will continuously retry in the event of failure, pulling down updated code from [ApisCP's repository](${themeConfig.repo}) before each attempt.
+Bootstrapper will continuously retry in the event of failure, pulling down updated code from [ApisCP's repository](https://gitlab.com/apisnetworks/apnscp) before each attempt.
 
 To stop the automatic retry, disable `bootstrapper-resume` service.
 

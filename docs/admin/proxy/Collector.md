@@ -141,4 +141,4 @@ For full documentation, visit [docs.apiscp.com](https://docs.apiscp.com).
 
 ## License
 
-ApisCP panel proxy is free open-source software licensed under the [MIT license](LICENSE.md).
+ApisCP panel proxy is free open-source software licensed under the [MIT license](../../LICENSE.md).
