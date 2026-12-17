@@ -1,6 +1,6 @@
 # Hetzner DNS Provider
 
-This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use Hetzner. This provider is built into Hetzner.
+This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use Hetzner. This provider is built into ApisCP.
 
 ## Configuring
 
@@ -8,11 +8,23 @@ This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS suppor
 EditDomain -c dns,provider=hetzner -c dns,key=21KUB...tIYvUSq domain.com
 ```
 
-Where the key is created within Hetzner. See Hetzner: [Getting Started](https://docs.hetzner.cloud/#overview-getting-started) for information.
+Where the key is a Hetzner Cloud API token with **Read & Write** permission, created within the Hetzner Console project that holds the zones. See Hetzner: [Generating an API token](https://docs.hetzner.com/cloud/api/getting-started/generating-api-token) for information. Requests are sent to the Hetzner Cloud API, `https://api.hetzner.cloud/v1/`.
+
+::: warning Legacy DNS Console tokens
+Only Hetzner Cloud DNS is supported. Tokens issued by the legacy DNS Console (dns.hetzner.com), which went read-only in May 2026, are rejected. Cloud tokens are 64 alphanumeric characters; any other length disables DNS management with "DNS management unavailable until migration to new Hetzner API key". Sites store a copy of the key at creation, so update the default then reapply it to each affected site:
+
+```bash
+cpcmd scope:set dns.default-provider-key 'NEW-64-CHARACTER-TOKEN'
+# "DEFAULT" substitutes the current dns.default-provider-key
+EditDomain -c dns,key=DEFAULT domain.com
+```
+:::
+
+Hetzner reports whether a zone's delegation is valid. `dns:verified` returns this status and caches positive results.
 
 ### Setting as default
 
-Hetzner may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://docs.apiscp.com/admin/Scopes). When adding a site in Nexus or [AddDomain](https://docs.apiscp.com/admin/Plans/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+Hetzner may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 

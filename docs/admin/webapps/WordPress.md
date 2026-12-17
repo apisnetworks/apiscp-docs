@@ -123,7 +123,13 @@ cpcmd -d example.com wordpress:cli 'core verify-checksums' '' 'example.com' 'wp'
 cpcmd -d example.com wordpress:cli '--json plugin list'
 ```
 
-When applied against all sites the results are keyed by the filesystem path. Each element contains *hostname* and *path* values to resolve the site from its path.
+When `$args` is empty, a bare `%` in `$command` is escaped automatically so raw database queries pass through unaltered. Supply `$args` to use positional markers; any literal `%` must then be written as `%%`.
+
+```bash
+cpcmd -d example.com wordpress:cli "db query \"SELECT option_name FROM wp_options WHERE option_name LIKE 'widget_%'\"" '' example.com
+```
+
+When applied against all sites the results are keyed by the filesystem path. Each element contains *hostname* and *path* values to resolve the site from its path. When `$hostname` is supplied a single result is returned.
 
 ```bash
 cpcmd -d mechanical.com wordpress:cli '--json plugin list'
@@ -140,3 +146,43 @@ cpcmd -d mechanical.com wordpress:cli '--json plugin list'
 #   success: true
 ```
 
+## Skipping asset updates
+
+Plugins and themes may be excluded from automatic updates. Skipped assets are recorded one per line in `.wp-update-skip` within the application root as `plugin:NAME` or `theme:NAME`. A line without a type prefix matches either type.
+
+```bash
+cpcmd -d domain.com wordpress:skip-asset domain.com '' woocommerce plugin
+cpcmd -d domain.com wordpress:unskip-asset domain.com '' woocommerce plugin
+# Summary of plugins/themes with update and skip status
+cpcmd -d domain.com wordpress:asset-summary domain.com ''
+```
+
+## Duplicating sites
+
+`wordpress:duplicate` copies an install to another hostname/path, clones its database into a new database, copies Web App settings, shuffles salts, then rewrites URLs via *migrate*. Snapshots, if enabled, start fresh on the copy. Pass `'[clean:true]'` to purge the target before copying. The same operation is available as the *duplicate* reconfigurable or **Duplicate Site** in **Web** > **Web Apps**.
+
+```bash
+cpcmd -d domain.com wordpress:duplicate domain.com '' staging.domain.com '' '[clean:true]'
+```
+
+## Other reconfigurables
+
+In addition to the [common settings](../WebApps.md#reconfiguration), WordPress supports:
+
+| Setting     | Purpose                                                                          |
+| ----------- | -------------------------------------------------------------------------------- |
+| debug       | Toggle `WP_DEBUG` in *wp-config.php*                                             |
+| maintenance | Toggle maintenance mode via `wp maintenance-mode`                                |
+| language    | Install/activate a language pack                                                 |
+| migrate     | Change the hostname/path, issuing SSL if necessary, and search-replace URLs      |
+| duplicate   | Copy install to a new hostname/path                                              |
+
+```bash
+cpcmd -d domain.com wordpress:reconfigure domain.com '' maintenance true
+```
+
+## Recovery and SSO
+
+Recovery from **Web** > **Web Apps** disables all plugins (`wordpress:disable-all-plugins`) then activates a bundled *twenty\** theme if one is installed.
+
+Single sign-on into wp-admin uses the [wp-cli-login-command](https://github.com/aaemnnosttv/wp-cli-login-command) WP-CLI package, installed in the account's `~/.wp-cli/packages`, which activates the *wp-cli-login-server* plugin on the site. The package is updated automatically if a login link cannot be generated.

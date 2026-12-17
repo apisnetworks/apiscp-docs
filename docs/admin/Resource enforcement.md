@@ -2,11 +2,63 @@
 
 Before discussing resource enforcement, a preface on **load average** is necessary, or more pedantically: *run-queue size* (both are used interchangeably). Run-queue size is the total amount of work parcels enqueued across all logical processors at any given instance. For example, if there are 4 logical processors bound to a server it means - assuming equal assignment - that each logical processor is processing 1 parcel of work and 3/4 have another parcel of work immediately behind it. Parcels compute on the microsecond scale, so momentary spikes - what's reported as a 1-minute load average - only indicate there's a spike and nothing more. A 15-minute load average paints a better picture of the typical server load, which can potentially hint at deeper issues such as insufficient hardware.
 
-Logical processors are the number of processes listed in `/proc/cpuinfo`. ApisCP precomputes this number on start and applies it to any CPU calculations (as well as user hz).
+Logical processors are the number of processors listed in `/proc/cpuinfo`. ApisCP precomputes this number on start and applies it to any CPU calculations (as well as user hz).
 
 ::: tip
 This section covers per-site aggregate resources. For per-process see [Process limits](Limits.md).
 :::
+
+## Control groups
+
+CPU, memory, IO, and process limits are enforced by control groups ("cgroups"). Each site with *cgroup*,*enabled*=1 is assigned a group named after its site identifier, `siteXX`. Both cgroup hierarchies are supported:
+
+|                | cgroup v1                          | cgroup v2 (unified)                         |
+| -------------- | ---------------------------------- | ------------------------------------------- |
+| Platforms      | EL8                                | EL8, EL9, EL10 (EL9+ are v2 only)           |
+| Group path     | `/sys/fs/cgroup/CONTROLLER/siteXX` | `/sys/fs/cgroup/siteXX`                     |
+| IO controller  | blkio                              | io                                          |
+| Freezer        | *freezer* controller               | `cgroup.freeze`, always available           |
+| [Delegation](#delegative-authority) | —             | Supported                                   |
+
+New installations on EL8 and newer use cgroup v2 (`cgroup_unified_hierarchy` Bootstrapper setting). EL8 servers provisioned under cgroup v1 retain v1 until switched. To check the active hierarchy:
+
+```bash
+cpcmd cgroup:version
+# Reports "cgroup2fs" on v2, "tmpfs" on v1
+stat -fc %T /sys/fs/cgroup
+```
+
+An EL8 server may be switched using the *cgroup.version* [Scope](Scopes.md). Group configuration in `/etc/cgconfig.d/` is removed, the `system/cgroup` role runs, and the server reboots to apply the `systemd.unified_cgroup_hierarchy` kernel argument. Once back online rebuild all groups:
+
+```bash
+cpcmd scope:set cgroup.version 2
+# After reboot
+EditDomain --reconfig --all
+```
+
+Group parameters are persisted in `/etc/cgconfig.d/siteXX.conf` and applied on boot by `cgconfig.service`. `cpcmd -d domain.com cgroup:get-limits` lists the limits for a site; `cgroup:get-usage CONTROLLER` reports usage for one of the controllers listed by `cgroup:get-controllers`.
+
+::: tip Kernel requirements
+cgroup v2 on 5.0 to 5.7 kernels lacks root-level `memory.stat` and `cpu.stat` counters; server-wide usage is approximated from procfs. Peak memory tracking (`memory.peak`) requires kernel 5.19 or newer and is unavailable on stock EL8 and EL9 kernels. See [Kernel](Kernel.md).
+:::
+
+### Service parameters
+
+All limits reside in the *cgroup* [service class](Plans.md). Defaults below are from the *basic* plan.
+
+| Parameter   | Units                     | Default | Remarks                                                       |
+| ----------- | ------------------------- | ------- | ------------------------------------------------------------- |
+| enabled     | 0 or 1                    | 1       | 0 exempts the site from all cgroup limits.                    |
+| memory      | MB                        | 512     | Empty or 0 is unlimited. Capped at total system memory.       |
+| cpuweight   | [1, 1000]                 | 100     | See [Weighting usage](#weighting-usage).                      |
+| cpu         | seconds per 24 hours      | 2000    | Tracked, not enforced. See [Limiting cumulative usage](#limiting-cumulative-usage). |
+| cpupin      | CPU index or list         | —       | Requires *cpuset* controller. See [Pinning](#pinning).        |
+| proclimit   | tasks                     | 100     | Threads and processes. Values under 100 generate a warning.   |
+| io          | MB per 24 hours           | 4096    | Informational, not enforced.                                  |
+| ioweight    | [10, 1000]                | 100     | Requires BFQ. See [IO](#io).                                  |
+| readbw, writebw | MB/s, [0, 4096]       | 100     | 0 is converted to unlimited.                                  |
+| readiops, writeiops | IOPS, [0, 4096]   | —       | Optional.                                                     |
+| delegator   | site or reseller group    | —       | cgroup v2 only. See [Delegative authority](#delegative-authority). |
 
 ## Storage
 
@@ -21,8 +73,16 @@ File data is allocated in **blocks**. Each block is 4 KB. Files must always occu
 :::
 
 ::: tip
-Storage quotas are controlled by *quota* service name in the *diskquota* [service class](Plans.md).
+Storage quotas are controlled by *quota* service name in the *diskquota* [service class](Plans.md). Units are set by *diskquota*,*units* (default MB).
 :::
+
+### Storage amnesty
+
+`diskquota:amnesty` temporarily raises a site's storage quota by *[quota]* => *storage_boost* (default 2x) for *[quota]* => *storage_duration* seconds (default 43200, 12 hours). Site Administrators may request amnesty once every *[quota]* => *storage_wait* seconds (default 2592000, 30 days); the last request is recorded in *diskquota*,*amnesty*. Administrators may grant amnesty to any site without the waiting period.
+
+```bash
+cpcmd diskquota:amnesty domain.com
+```
 
 ### inode quotas
 
@@ -37,7 +97,7 @@ Large inode sizes means that more information about a file. File size, creation 
 For a directory consisting of 2 files, a 4 KB and 7 KB file: the total size charged for these 3 storage items is 4 KB (directory) + 4 KB (file) + 8 KB (file). These would create 3 inodes that are not directly charged to the account's storage quota but are still stored in the filesystem responsible for approximately 1.5 KB of additional storage. These files would instead be charged to the **inode quota**.
 
 :::tip
-Inode quotas are controlled by *quota* service name in the *fquota* [service class](Plans.md).
+Inode quotas are controlled by *fquota* service name in the *diskquota* [service class](Plans.md).
 :::
 
 Doing some quick math, the maximum number of files a 40 GB would allow for is approximately 9,320,675 1 byte files - still quite a bit.  
@@ -64,7 +124,7 @@ When an account is under a project quota, the available space is either the spac
 
 #### Assigning projects
 
-A project is created using `diskquota:project-create <NAME>`. Once a project is defined, sites may be assigned by modifying `diskquota`,`group`. Quotas are set, in KB, with `diskquota:project-set NAME BHARD IHARD` for blocks, inodes.
+A project is created using `diskquota:project-create NAME`. Once a project is defined, sites may be assigned by modifying `diskquota`,`group`. Quotas are set, in KB, with `diskquota:project-set NAME BHARD IHARD [BSOFT] [ISOFT]` for blocks, inodes. `diskquota:projects` lists all projects and `diskquota:project-delete NAME` removes one. Project quotas require XFS, which may be checked with `diskquota:project-supported`.
 
 ```bash
 cpcmd diskquota:project-create devsites
@@ -103,13 +163,13 @@ echo 3 > /proc/sys/vm/drop_caches
 
 ## Bandwidth
 
-Bandwidth is tallied every night during logrotation. Logrotation runs via `/etc/cron.daily/logrotate`. Its start time may be adjusted using *cron.start-range* [Scope](Scopes.md). A secondary task, `bwcron.service` runs every night at 12 AM server time (see *system.timezone* Scope). Enforcement is carried out during this window. Disposition is configured by the **bandwidth** [Tuneable](Tuneables.md). The following table summarizes several options.
+Bandwidth is tallied every night during logrotation. Logrotation runs via `/etc/cron.daily/logrotate`. Its start time may be adjusted using *cron.start-range* [Scope](Scopes.md). A secondary task, `bwcron.service` runs every night at 12 AM server time (see *system.timezone* Scope). Enforcement is carried out during this window. Disposition is configured by the *[bandwidth]* [Tuneable](Tuneables.md). The following table summarizes several options.
 
 | Parameter  | Description                                                  |
 | ---------- | ------------------------------------------------------------ |
-| resolution | For archiving; bandwidth is rounded down and binned every n seconds. Smaller resolutions increase storage requirements. |
-| stopgap    | Bandwidth stopgap expressed in percentage. 100 terminates a site when it's over allotted bandwidth. Default setting, 200, suspends the site when it has exceeded 200% its bandwidth. 95 would suspend a site when it's within 5% of its bandwidth quota. |
-| notify     | Bandwidth notification threshold expressed in percentage. As a sanity check, bandwidth_notify <= bandwidth_stopgap. Setting 0 would effectively notify every night. |
+| resolution | For archiving; bandwidth is rounded down and binned every n seconds. Smaller resolutions increase storage requirements. Default 180. |
+| stopgap    | Bandwidth stopgap expressed in percentage. 100 suspends a site when it's over allotted bandwidth. Default setting, 125, suspends the site when it has exceeded 125% its bandwidth. 95 would suspend a site when it's within 5% of its bandwidth quota. 0 disables enforcement. Sites suspended for overage are unsuspended automatically on bandwidth rollover. |
+| notify     | Bandwidth notification threshold expressed in percentage. Default 90. As a sanity check, notify <= stopgap. Setting 0 would effectively notify every night. |
 
 An email is sent to the customer every night informing them of overage. This template located in `resources/views/email/bandwidth` may be customized using typical ApisCP [customization](Customizing.md) rules. 
 
@@ -127,11 +187,15 @@ yes | tr \\n x | head -c $((512*1024*1024)) | grep n
 # Once memory has been reached, process terminates with "Killed"
 ```
 
-A site may consume up to 512 MB of memory before the OOM killer is invoked. When an OOM condition is reached, further memory allocation fails, event logged in the memory controller, and offending application ends abruptly. 
+A site may consume up to 512 MB of memory before the OOM killer is invoked. When an OOM condition is reached, further memory allocation fails, event logged in the memory controller, and offending application ends abruptly. Under cgroup v2 the limit is written to `memory.max` and OOM events are counted in `memory.events`:
 
-`dmesg` notes an OOM killer invocation on the process,
+```bash
+cat /sys/fs/cgroup/site133/memory.max /sys/fs/cgroup/site133/memory.events
+```
 
-```{1,2,3}
+`dmesg` notes an OOM killer invocation on the process. The following is from a cgroup v1 system; v2 output is similar,
+
+```txt{1,2,3}
 [2486967.059804] grep invoked oom-killer: gfp_mask=0xd0, order=0, oom_score_adj=600
 [2486967.059926] Task in /site133 killed as a result of limit of /site133
 [2486967.059929] memory: usage 524288kB, limit 524288kB, failcnt 153
@@ -184,6 +248,12 @@ As an alternative, range can be used to examine the sum over a window.
 `c-memory-oom` attribute is summed over the last day (86400 seconds) for site ID 12. `false` may be specified after site ID to list per record.
 :::
 
+When [telemetry](Metrics.md) is enabled, cgroup metrics are named `c-CONTROLLER-ATTRIBUTE` and are collected each cron cycle for every site plus the server as a whole (no site ID): `c-memory-used`, `c-memory-peak`, `c-memory-oom`, `c-cpuacct-usage`, `c-cpuacct-user`, `c-cpuacct-system`, `c-pids-used`, `c-blkio-bw-read`, `c-blkio-bw-write`, `c-blkio-bk-read`, and `c-blkio-bk-write`. Names are identical under cgroup v2 for continuity, although v2 uses the *cpu* and *io* controllers.
+
+### Peak memory
+
+Peak memory counters are reset every *[cgroup]* => *reset_peak* seconds (default 86400). A value of 0 retains peak usage until reboot. A Site Administrator may reset the counter for their site with `cgroup:reset-peak-memory`. Resetting under cgroup v2 requires kernel 5.19 or newer.
+
 ## CPU
 
 CPU utilization comes in two forms: **user** and **system** (*real time* is the sum of user + system). User time is spent incrementing over a loop, adding numbers, or templating a theme. System time is when a process communicates with the kernel directly to perform a privileged function, such as opening a file, forking a process, or communicating over a network socket.
@@ -235,7 +305,7 @@ Each **system call** corresponds to an escalation in code that interacts with th
 
 ### Weighting usage
 
-Usage may be apportioned based on demand using `cgroup`,`cpuweight`. Weighting works on a scale from [1, 1000] with the default value 100 representing equal value. CPU scheduling works on time slices with  *1 unit of time* split n ways between all competing tasks. Higher valued processes are given scheduling priority during this *unit of time*. A unit of time is completely arbitrary and dependent how quickly the CPU can process work.
+Usage may be apportioned based on demand using `cgroup`,`cpuweight`. Weighting works on a scale from [1, 1000] with the default value 100 representing equal value. A legacy cgroup v1 *cpu.shares* value of 1024 is converted automatically to 100. CPU scheduling works on time slices with  *1 unit of time* split n ways between all competing tasks. Higher valued processes are given scheduling priority during this *unit of time*. A unit of time is completely arbitrary and dependent how quickly the CPU can process work.
 
 ![Sample CPU scheduling](./images/cpu-scheduling.svg)
 
@@ -256,7 +326,7 @@ Impact can be evaluated real-time too. Take for example a pair of computationall
 
 ![CPU example before cpuweight treatment](./images/cpu-top-before.png)
 
-Assuming these tasks are from `site1`. You can get the cgroup group by checking `/proc/PID/cgroup`.
+Assuming these tasks are from `site1`. You can get the cgroup group by checking `/proc/PID/cgroup`. The following example is from a cgroup v1 system, which reports usage in nanoseconds.
 
 ```bash
 cat /proc/18446/cgroup 
@@ -270,7 +340,16 @@ echo $(($(cat /sys/fs/cgroup/cpuacct/site1/cpuacct.usage) - $x1))
 let x1=$(cat /sys/fs/cgroup/cpuacct/site1/cpuacct.usage)
 sleep 30
 echo $(($(cat /sys/fs/cgroup/cpuacct/site1/cpuacct.usage) - $x1))
-# Reports 57876992031, 1.89% reduction in CPU usage over 20 seconds
+# Reports 57876992031, 1.89% reduction in CPU usage over 30 seconds
+```
+
+On cgroup v2, `/proc/PID/cgroup` reports a single entry, `0::/site1`. CPU weight is written to `cpu.weight` and cumulative usage, in microseconds, is the `usage_usec` field of `cpu.stat`:
+
+```bash
+cat /sys/fs/cgroup/site1/cpu.weight
+let x1=$(awk '/^usage_usec/ {print $2}' /sys/fs/cgroup/site1/cpu.stat)
+sleep 30
+echo $(($(awk '/^usage_usec/ {print $2}' /sys/fs/cgroup/site1/cpu.stat) - $x1))
 ```
 
 *Weighting doesn't always produce a proportional reduction in CPU usage* because there is still idle CPU that can be utilized by the process (cf. **load average** in the introduction). `cpuweight` does make a difference under heavy utilization with significant resource contention where multiple processes are vying for CPU timeslices by prioritizing cgroup tasks with heavier weighting. For cumulative usage, use `cgroup`,`cpu` to limit the maximal 24 hour consumption.
@@ -278,7 +357,7 @@ echo $(($(cat /sys/fs/cgroup/cpuacct/site1/cpuacct.usage) - $x1))
 ![top after CPU weighting](./images/cpu-top-after.png)
 
 :::tip Bandwidth control
-CPU bandwidth controls allow throttling as well as burstability, but is not yet a feature of ApisCP. These can be controlled via /sys/fs/cgroup/siteXX/cpu.cfs\_{period,quota}\_us
+CPU bandwidth controls allow throttling as well as burstability, but is not yet a feature of ApisCP. These can be controlled manually via `/sys/fs/cgroup/siteXX/cpu.max` on cgroup v2 or `/sys/fs/cgroup/cpu/siteXX/cpu.cfs_{period,quota}_us` on cgroup v1. Manual changes are not persisted in `/etc/cgconfig.d` and are lost on reboot.
 :::
 
 ### Limiting cumulative usage
@@ -290,6 +369,8 @@ cpcmd admin:get-usage cgroup
 # Or to restrict to a few sites
 cpcmd admin:get-usage cgroup '[site1,site2,site3]'
 ```
+
+Aggregating 24 hours of data is expensive on large servers, so results are cached for *[cgroup]* => *prefetch_ttl* seconds (default 3600). When *[cgroup]* => *show_usage* is enabled (default), cron keeps this cache warm and Nexus displays per-site cgroup usage. `admin:get-usage` also accepts `storage` and `bandwidth`.
 
 #### Site Administrator glance
 
@@ -308,6 +389,8 @@ EditDomain -c cgroup,cpupin=0 domain.com
 EditDomain -c cgroup,cpupin='[0,1]' domain.com
 ```
 
+CPU indexes beyond the logical processor count wrap around using modulus, e.g. `cpupin=5` on a 4 CPU server pins to CPU #1. Pinning requires the *cpuset* controller. Clearing *cgroup*,*cpupin* releases the site to all CPUs.
+
 Groups that are not explicitly pinned to processors will be balanced among cores as needed, including system processes.
 
 ## Process
@@ -319,10 +402,10 @@ A PID is a process ID. A process ID is any *thread*. A single-threaded applicati
 Let's set process limit to 100 and induce a [fork bomb](https://en.wikipedia.org/wiki/Fork_bomb), which rapidly spawns up to 100 processes before summarily exiting:
 
 ```bash
-EditDomain -c cgroup,proclimit=100 -D site1
+EditDomain -c cgroup,proclimit=100 site1
 su site1
 # Uncomment following line to run a fork bomb
-# :(){ ; :|:& };:
+# :(){ :|:& };:
 
 # Output:
 # bash: fork: retry: No child processes
@@ -330,16 +413,19 @@ su site1
 # bash: fork: retry: No child processes
 ```
 
-And confirm the PID counter maxed out by investigating the contents of pids.max in the pids controller,
+And confirm the PID counter maxed out by comparing the limit, `pids.max`, to the current task count, `pids.current`, in the pids controller. `pids.events` counts the number of times a fork was denied.
 
 ```bash
-cat /sys/fs/cgroup/pids/site11/pids.max
+# cgroup v2
+cat /sys/fs/cgroup/site1/pids.{max,current,events}
+# cgroup v1
+cat /sys/fs/cgroup/pids/site1/pids.{max,current}
 ```
 
 Likewise if 100 threads were created using a tool such as [GNU Parallel](https://www.gnu.org/software/parallel/) a similar result would be seen once the thread count hits 100.
 
 ::: tip One of many layers
-A secondary defense, in the event no such cgroup protection is applied, exists in `FST/siteinfo/etc/security/limits.d/10-apnscp-user.conf` that sets a generous limit of 2,048 processes. This can be adjusted by setting `limit_nproc` in Bootstrapper and running `system/limits` role.
+A secondary defense, in the event no such cgroup protection is applied, exists in `FST/siteinfo/etc/security/limits.d/10-apnscp-user.conf` that sets a generous hard limit of 2,048 processes per user. This can be adjusted with the *system.process-limits* [Scope](Scopes.md), e.g. `cpcmd scope:set system.process-limits '[nproc.hard: 4096]'`. See [Process limits](Limits.md#scope-usage).
 :::
 
 ::: warning
@@ -356,20 +442,25 @@ IO restrictions are classified by read and write operations.
 EditDomain -c cgroup,ioweight=50 -c cgroup,cpuweight=200 domain.com
 # Set a write bandwidth of 2 MB/s
 EditDomain -c cgroup,writebw=2 domain.com
-# Apply the minimum of blkio,writebw/blkio,writeiops
+# Apply the minimum of cgroup,writebw/cgroup,writeiops
 # Both are equivalent assuming 4 KB blocks and uniform throughput
 EditDomain -c cgroup,writebw=2 -c cgroup,writeiops=512 domain.com
 ```
 
-`ioweight` requires usage of the CFQ/[BFQ](https://www.kernel.org/doc/html/latest/block/bfq-iosched.html) IO elevators. ApisCP will ignore this value if [IO elevator](https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/8/html/monitoring_and_managing_system_status_and_performance/setting-the-disk-scheduler_monitoring-and-managing-system-status-and-performance) does not support proportional queueing (i.e. kyber, deadline, noop). `writebw` and `writeiops` are two means of quantifying IO activity. 
+`ioweight` requires a proportional IO elevator: [BFQ](https://www.kernel.org/doc/html/latest/block/bfq-iosched.html) on multiqueue kernels (EL8+), or CFQ on legacy single-queue kernels. ApisCP will ignore this value if the [IO elevator](https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/8/html/monitoring_and_managing_system_status_and_performance/setting-the-disk-scheduler_monitoring-and-managing-system-status-and-performance) does not support proportional queueing (i.e. none, mq-deadline, kyber). EL8+ default to *none* or *mq-deadline*, so `ioweight` is inactive unless BFQ is selected. Under cgroup v2 the weight is written to `io.bfq.weight`. `writebw` and `writeiops` are two means of quantifying IO activity. 
 
 ::: tip IO elevator
 To find the current IO elevator in use query `/sys/block/DEVICE/queue/scheduler`. The following command will query all block devices on the server and will typically coincide to a single IO scheduler.
 
 ```bash
 cat /sys/block/*/queue/scheduler
+# [none] mq-deadline kyber bfq
 ```
+
+The bracketed elevator is active. Writing `bfq` to the scheduler file switches the elevator until reboot; use a udev rule to persist it.
 :::
+
+Bandwidth and IOPS throttles are applied to the physical block device backing the site's shadow layer, normally the device holding `/home/virtual`. Under cgroup v2 these are combined into a single `io.max` entry, e.g. `8:0 wbps=104857600 rbps=104857600 wiops=max riops=max`. IO performed on other devices is not throttled.
 
 `writebw` is a throughput limit whereas `writeiops` is an interval throughput limit measured every second. IOPS will fill up to the filesystem [block size](#storage), 4 KB. `writebw` is better suited for bursts and `writeiops` works better to sustain fairness. These two values may cooperate to provide quick bursts while shaping IO for a site.
 
@@ -399,7 +490,15 @@ Note that the throughput in the second command matches `cgroup`,`writebw` becaus
 
 All CPU processing may be suspended (frozen) when a site is enrolled into the freezer controller. A frozen site suspends all CPU cycles and will not process additional CPU until thawed. **Freezing a site is a temporary, emergency process** as suspended CPU processing can easily create jams: Apache (hot) → PHP-FPM (frozen) or MySQL (hot) → PHP-FPM (frozen).
 
-Use `cgroup:freeze` to freeze a site and `cgroup:thaw` to unfreeze (thaw) the site.
+Use `cgroup:freeze` to freeze a site and `cgroup:thaw` to unfreeze (thaw) the site. `cgroup:frozen` reports whether a site is frozen. Each command accepts a site, site ID, domain, or invoice; an invoice shared by multiple sites applies to all of them. Editing a site with `EditDomain` thaws it as well.
+
+```bash
+cpcmd cgroup:freeze domain.com
+cpcmd cgroup:frozen domain.com
+cpcmd cgroup:thaw domain.com
+```
+
+On cgroup v1, *freezer* must be listed in *[cgroup]* => *controllers*. cgroup v2 provides freezing natively through `cgroup.freeze`.
 
 ![Freezing and thawing a site](./images/cgroup-freezer.png)
 
@@ -408,7 +507,7 @@ Use `cgroup:freeze` to freeze a site and `cgroup:thaw` to unfreeze (thaw) the si
 
 Resources may be subdivided and reallocated infinitely using delegative authorities, which are sites or groups of resources assigned on a server. Delegative authorities are useful when a site needs to remain separate from its parent but its resource limits must remain accounted for.
 
-This feature is enabled by assigning *cgroup*,*delegator* to a child where the delegator is its parent. The child will inherit its parents resource limits as well as any ancestors that parent may inherit from. Resource utilization may never exceed the top-level limits. Likewise, resource counters for the parent will reflect children of all successive generations. 
+This feature requires cgroup v2 and is enabled by assigning *cgroup*,*delegator* to a child where the delegator is its parent. A delegator may be another site or a reseller group; it must have cgroups enabled. The child will inherit its parents resource limits as well as any ancestors that parent may inherit from. Resource utilization may never exceed the top-level limits. Likewise, resource counters for the parent will reflect children of all successive generations. 
 
 Consider 3 sites: site1, site2, and site3. **site1** has a memory limit of 1024 MB and read/write IOPS limit of 100/10; **site2** a limit of 512 MB and IOPS limit of 5/1; and **site3** a limit of 384 MB and IOPS limit of 100/10.
 
@@ -420,6 +519,15 @@ Consider 3 sites: site1, site2, and site3. **site1** has a memory limit of 1024 
 - site3 - constrained by site2 - may never exceed 5/1 despite having a value of 100/10.
 
 Any tasks frozen in a delegative authority freezes any descendant groups within the tree.
+
+```bash
+# site2 draws from site1's resources
+EditDomain -c cgroup,delegator=site1 site2
+# Release site2 back to a top-level group
+EditDomain -c cgroup,delegator=None site2
+```
+
+Dependency cycles are rejected, and a delegator may not be deleted or have its cgroups disabled while it has descendants. Delegated groups are nested beneath the parent, e.g. `/sys/fs/cgroup/site1/site2`, and relationships are recorded in `/etc/virtualhosting/mappings/cgroup.parentmap` (see [Maps](Maps.md)). Usage reported for a delegated site is marked "dynamic" as its effective limit depends upon its ancestors.
 
 ::: tip Circular resource groups
 When a site resource group becomes a parent, its direct utilization is relocated to `/sys/fs/cgroup/siteXX/self`. `siteXX` counters refer to the aggregate of the site and its descendants whereas `siteXX/self` refers to the resources utilized exclusively by the site.
@@ -437,11 +545,12 @@ When a site resource group becomes a parent, its direct utilization is relocated
 cgroup reports all memory consumed within the OS by applications, which includes filesystem caches + network buffers. Cache can be automatically expunged when needed by the OS. To expunge the cache forcefully, write "1" to `/proc/sys/vm/drop_caches`. For example, working with "site1" or the first site created on the server:
 
 ```bash
-cat /sys/fs/cgroup/memory/site1/memory.usage_in_bytes
+# cgroup v2; use /sys/fs/cgroup/memory/site1/memory.usage_in_bytes on v1
+cat /sys/fs/cgroup/site1/memory.current
 # Value is total RSS + TCP buffer + FS cache
 echo 1 > /proc/sys/vm/drop_caches
 # Value is now RSS
-cat /sys/fs/cgroup/memory/site1/memory.usage_in_bytes
+cat /sys/fs/cgroup/site1/memory.current
 ```
 
 This can be confirmed by examining `memory.stat` in the cgroup home. Likewise memory reported by a process may be higher than memory reported by cgroup, this is because cgroup only accounts for memory uniquely reserved by the application. A fork shares its parent's memory pages and copies-on-write at which point the newly claimed memory is charged to the cgroup.
@@ -456,13 +565,14 @@ Both ApisCP and CloudLinux utilize cgroups for resource enforcement. The table b
 | —                                                            | [cgroup,cpupin](#pinning)                                    | Assign work to logical CPU(s).                               |
 | —                                                            | [cgroup,cpu](#limiting-cumulative-usage)                     | 24 hour CPU limit (wall time, seconds). *Overage not presently enforced.* |
 | [PMEM](https://docs.cloudlinux.com/limits/#physical-memory-limit) | [cgroup,memory](#memory)                                     |                                                              |
-| [VMEM](https://docs.cloudlinux.com/limits/#virtual-memory-limit) | [limit_as_soft](https://gitlab.com/apisnetworks/apnscp/-/blob/master/resources/playbooks/roles/system/limits/templates/apnscp.conf.j2) | Does not affect active memory usage, results in undefined behavior in complex software such as [v8](https://github.com/nodejs/node/issues/25933). |
+| [VMEM](https://docs.cloudlinux.com/limits/#virtual-memory-limit) | [system.process-limits](Limits.md#scope-usage) `as` | Per-process, not per-site. Does not affect active memory usage, results in undefined behavior in complex software such as [v8](https://github.com/nodejs/node/issues/25933). |
 | [IO](https://docs.cloudlinux.com/limits/#io)                 | [cgroup,writebw](#io) + [cgroup,readbw](#io)                 | Write/read bandwidth separated to facilitate resource tracking on limited endurance disks. |
 | [IOPS](https://docs.cloudlinux.com/limits/#iops)             | [cgroup,writeiops](#io) + [cgroup,readiops](#io)             | Write/read IOPS separated to facilitate resource tracking on limited endurance disks. |
-| —                                                            | [cgroup,ioweight](#io)                                       | Controls IO priority similar to CPU weight. Requires CFQ/BFQ IO elevator (auto-detection). |
+| —                                                            | [cgroup,ioweight](#io)                                       | Controls IO priority similar to CPU weight. Requires BFQ IO elevator (auto-detection). |
 | [NPROC](https://docs.cloudlinux.com/limits/#number-of-processes) | [cgroup,proclimit](#process)                                 |                                                              |
 | [EP](https://docs.cloudlinux.com/limits/#entry-processes)    | [workers](PHP-FPM.md#policy-maps)                            | Requires policy map usage.                                   |
 | —                                                            | [cgroup:freeze](#freezer), cgroup:thaw                       | Immediately suspends all activity. Use cgroup:freeze, cgroup:thaw API commands. |
+| —                                                            | [cgroup,delegator](#delegative-authority)                    | Nest a site's resources within another site or reseller. cgroup v2 only. |
 
 
 

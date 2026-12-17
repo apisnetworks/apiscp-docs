@@ -3,7 +3,11 @@ layout: home
 hero:
   name: ApisCP
   text: Documentation
-  tagline: Managing an ApisCP platform
+  tagline: Install, tune, and operate a self-hosted, self-healing hosting platform.
+  image:
+    light: /logo-hero.svg
+    dark: /logo.svg
+    alt: ApisCP
   actions:
     - theme: brand
       text: Get Started
@@ -11,21 +15,51 @@ hero:
     - theme: alt
       text: Administration
       link: /admin/CLI
+    - theme: alt
+      text: Architecture
+      link: /ARCHITECTURE
 features:
-- title: Self-healing
+- icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg>'
+  title: Self-healing
   details: >-
-   Period integrity checks ensure your platform configuration never deviates from optimal.
-- title: Batteries included
+   Periodic integrity checks ensure your platform configuration never deviates from optimal.
+  link: /admin/Bootstrapper
+  linkText: Bootstrapper
+- icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5"/><path d="M12 12v9"/></svg>'
+  title: Batteries included
   details: >-
    ApisCP bundles 1-click installs, anti-spam, malware, and firewall protection through an in-house architecture.
-- title: API driven design
+  link: /admin/WebApps
+  linkText: Web Apps
+- icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3"/><path d="M13 15h4"/></svg>'
+  title: API driven design
   details: >-
    Everything in ApisCP revolves around its API, which can be called from the panel, command-line, or remotely.
+  link: /admin/CLI
+  linkText: Command-line
+- icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>'
+  title: Defense in depth
+  details: >-
+   Rampart firewall, mod_shield brute-force scoring, ModSecurity, and Fortification privilege separation work together.
+  link: /FIREWALL
+  linkText: Rampart
+- icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-5"/></svg>'
+  title: Resource enforcement
+  details: >-
+   cgroup CPU, memory, and IO limits per site alongside storage quotas keep one account from starving another.
+  link: /admin/Resource%20enforcement
+  linkText: Limits
+- icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>'
+  title: Isolated filesystems
+  details: >-
+   Each site runs in its own layered filesystem built over a shared system image, updated once for every account.
+  link: /admin/Filesystem
+  linkText: BoxFS
 ---
 
 # Introduction
 
-ApisCP is an modern hosting panel + platform that began in 2002 as a panel for Apis Networks. ApisCP runs agentless and is 100% self-hosted. Licenses can be purchased from [my.apiscp.com](https://my.apiscp.com).
+ApisCP is a modern hosting panel + platform that began in 2002 as a panel for Apis Networks. ApisCP runs agentless and is 100% self-hosted. Licenses can be purchased from [my.apiscp.com](https://my.apiscp.com).
 
 ## Requirements
 

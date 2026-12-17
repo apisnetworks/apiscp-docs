@@ -1,6 +1,6 @@
 # DigitalOcean DNS Provider
 
-This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS support for accounts that use DO. This provider is built into apnscp.
+This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use DO. This provider is built into ApisCP.
 
 ## Configuring
 
@@ -8,11 +8,11 @@ This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS suppor
 EditDomain -c dns,provider=digitalocean -c dns,key=abcdef1234567890 domain.com
 ```
 
-Where the key is created within DO. See [How to Create a Personal Access Token](https://www.digitalocean.com/docs/api/create-personal-access-token/).
+Where the key is created within DO. See [How to Create a Personal Access Token](https://docs.digitalocean.com/reference/api/create-personal-access-token/). ApisCP uses the DigitalOcean v2 API, `https://api.digitalocean.com/v2/`; records accept a TTL as low as 30 seconds.
 
 ### Setting as default
 
-DO may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://gitlab.com/apisnetworks/apnscp/blob/master/docs/admin/Scopes.md). When adding a site in Nexus or [AddDomain](https://hq.apnscp.com/working-with-cli-helpers/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+DO may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 

@@ -4,6 +4,24 @@
 Part of the Web Apps family, Laravel supports many familiar components shared by all other apps. See [WebApps.md](../WebApps.md) for preliminary information that covers the *update process*.
 :::
 
+## Installation
+
+Laravel requires MySQL and PHP 7+. The installed release is capped by the PHP version of the account; when a newer release is requested, the newest compatible release is installed instead:
+
+| PHP version | Maximum Laravel |
+| ----------- | --------------- |
+| < 7.1.3     | 5.5             |
+| < 8.0       | 8               |
+| < 8.2       | 10              |
+| < 8.3       | 12              |
+| 8.3+        | latest          |
+
+Laravel is installed via Composer as *laravel/laravel* then the document root is remapped to `public/` beneath the application root. Lumen is detected and updated as *laravel/lumen-framework*.
+
+## Updates
+
+Updates set the *laravel/framework* constraint in *composer.json*, run `composer update --no-plugins -a -W`, then `artisan migrate` and, on Laravel 9+, `artisan vendor:publish --tag=laravel-assets`. Following an update, the constraint is rewritten to honor the [version lock](../WebApps.md#setting-version-limits). Laravel defaults to a *minor* version lock.
+
 ## Troubleshooting
 
 ### Linking storage directory

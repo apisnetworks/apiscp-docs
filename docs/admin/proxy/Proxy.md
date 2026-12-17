@@ -129,7 +129,8 @@ env BSARGS="--extra-vars=force=yes" upcp -sb apnscp/bootstrap
 
 ```bash
 # Only set if the server does not provide account hosting
-# Like has_dns_only, has_proxy_only sets a server role.
+# Like has_dns_only, has_proxy_only sets a server role. It implies
+# has_dns_only, which in turn implies has_low_memory and disables mail.
 cpcmd scope:set cp.bootstrapper has_proxy_only true
 cpcmd scope:set cp.bootstrapper cp_proxy_ip 127.0.0.1
 env BSARGS="--extra-vars=force=yes" upcp -sb apnscp/bootstrap
@@ -170,11 +171,12 @@ ApisCP will automatically restart and attempt to acquire an SSL certificate for 
 
 All configuration is managed within `/etc/sysconfig/cp-proxy`. After making changes, activate the new configuration by restarting cp-proxy: `systemctl restart cp-proxy`.
 
-- **CP_TARGET**: initial URL that is fetched, this should be a panel login portal
-- **LISTEN_PORT**: port on which cp-proxy listens
-- **LISTEN_ADDRESS**: IPv4/6 address on which cp-proxy listens
+- **CP_TARGET**: initial URL that is fetched, this should be a panel login portal. Default `http://127.0.0.1:2082`
+- **LISTEN_PORT**: port on which cp-proxy listens. Default 8021
+- **LISTEN_ADDRESS**: IPv4/6 address on which cp-proxy listens. Default 127.0.0.1; leave blank for all addresses
 - **SECRET**: an alphanumeric salt used to encrypt session cookie. Generated randomly on service startup, which will expire existing sessions. Define this value if this behavior is undesired
-- **STRICT_SSL**: enable peer verification of hostnames when connecting via SSL
+- **CLIENT_ADDRESS**: source address used when making proxied requests to panel nodes
+- **STRICT_SSL**: enable peer verification of hostnames when connecting via SSL. Default true
 
 ### Multi-homed Hosts
 When working in situations in which a server is multi-homed, ensure each IP is bound to the panel. With ApisCP this can be accomplished by specifying multiple VHost macros in `/usr/local/apnscp/config/httpd-custom.conf`:
@@ -192,7 +194,7 @@ Proxy requires that all servers share the same root domain. For example, assumin
 - svr2.mydomain.com
 - svr3.mydomain.hosting
 
-Both "svr1" and "svr2" would be valid names added to [cp-collector](https://github.com/apisnetworks/cp-collector). "svr3" would be invalid because the TLD (*.hosting*) differs.
+Both "svr1" and "svr2" would be valid names added to [cp-collect](Collector.md). "svr3" would be invalid because the TLD (*.hosting*) differs.
 
 To work around this, add each differing domain to /etc/hosts or create DNS records under mydomain.com. For example, in `/etc/hosts` this would suffice:
 

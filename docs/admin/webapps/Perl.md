@@ -23,5 +23,8 @@ o conf makepl_arg INSTALLDIRS=vendor
 o conf commit
 ```
 
-Perl modules will install under `/usr/share/perl5`, which is relocated to `/.socket/perl5/share`, a special [shared path](../Filesystem.md) for system files.
+Perl modules will install under `/usr/share/perl5`, which is a symbolic link to `/.socket/perl/share`, a special [shared path](../Filesystem.md) for system files. Architecture-dependent (XS) modules install under `/usr/lib64/perl5`, likewise linked to `/.socket/perl/lib64`.
 
+## API
+
+`perl:get-modules` lists installed Perl modules visible to the account, `perl:get-pod MODULE` returns a module's documentation, and `perl:version` reports the system Perl version.

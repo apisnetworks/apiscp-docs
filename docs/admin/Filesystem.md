@@ -26,14 +26,14 @@ Services that have corresponding filesystem structures are installed under /home
 
 ### info
 
-*info* contains account and user metadata.
+*info* contains account and user metadata. It also serves as the OverlayFS work directory, which creates `info/work`; never modify its contents.
 
 | Directory | Purpose                                                      |
 | :-------- | :----------------------------------------------------------- |
-| cur       | Current account configuration                                |
+| current   | Current account configuration                                |
 | new       | Pending account configuration during an account edit. See [Programming Guide](../PROGRAMMING.md#hooks). |
 | old       | Previous account configuration during an account edit. See [Programming Guide](../PROGRAMMING.md#hooks). |
-| services  | Filesystem services enabled on account which have a corresponding FILESYSTEMTEMPLATE presence. |
+| services  | Filesystem services enabled on account which have a corresponding FILESYSTEMTEMPLATE presence. Each file is a layer name. |
 | users     | Per-user configuration.                                      |
 
 ## Filesystem template
@@ -65,13 +65,15 @@ Packages encode dependency information in their [RPM spec](https://rpm-packaging
 ./bin/scripts/yum-post.php install -d vips siteinfo
 ```
 
+`-d` alone installs immediate dependencies. `-dN` follows dependencies up to *N* levels deep (maximum 16) and `-r` implies the maximum depth. Deeper resolution may pull in unnecessary libraries, so preview with `depends -dN PACKAGE` first. `--force` reinstalls a package already present in the service.
+
 ::: tip Layer precedence
 *siteinfo* is available to all sites. *ssh* is another layer available only if the account has terminal access (ssh,enabled=1). To restrict a package and its dependencies to the *ssh* layer, which includes *siteinfo*, change the above argument `siteinfo` to `ssh`.
 :::
 
 ### Removing packages
 
-`scripts/yum-post.php remove PACKAGE` is used to remove an installed package from the FST. `--soft` may be specified to remove a file from the database while persisting in FST.
+`scripts/yum-post.php remove PACKAGE` is used to remove an installed package from the FST. `remove --soft PACKAGE` removes the package from the database while persisting its files in FST.
 
 ```bash
 ./bin/scripts/yum-post.php remove sl
@@ -92,23 +94,36 @@ A FST file may need to be physically separated from a system file when customizi
 
 Restrictions can be applied automatically (see **Restricting file replication** below).
 
+### Updating packages
+
+Packages tracked in **site_packages** are replicated automatically whenever a system package is installed, updated, or removed through dnf via the post-transaction-actions plugin (`/etc/dnf/plugins/post-transaction-actions.d/apnscp-dnf.action`). `resync` compares FST packages with system packages and updates any mismatches; `--force` updates all. A nightly resync runs from `/etc/cron.daily/99resync_fst` unless `apnscp_resync_filesystem_nightly` is disabled in Bootstrapper.
+
+```bash
+# Update a single package, pulling in new dependencies
+./bin/scripts/yum-post.php update -d vips
+# Reconcile all packages
+./bin/scripts/yum-post.php resync
+# Remove orphaned package records
+./bin/scripts/yum-post.php clean
+```
+
 ### Propagating changes
 
-Once a file has been modified within the FST, it is necessary to recreate the composite filesystem. `systemctl reload fsmount` will dump all filesystem caches and rebuild the layers. Users logged into their accounts via terminal will need to logout and log back in to see changes.
+Once a file has been modified within the FST, it is necessary to recreate the composite filesystem. `systemctl reload fsmount` remounts every site's overlay and restarts `virtualcron`. A single site may be refreshed with `/etc/systemd/user/fsmount.init reload_site siteXX`. Users logged into their accounts via terminal will need to logout and log back in to see changes.
 
 ### Restricting file replication
 
-Restriction is done through `config/synchronizer.skiplist`. Modified system files, including user control files such as shadow, passwd, and group, are good candidates for inclusion into the skiplist. Each file listed may the literal filename or a glob-style pattern.
+Restriction is done through `config/synchronizer.skiplist`, which is seeded from `config/synchronizer.skiplist.dist`. Modified system files, including user control files such as shadow, passwd, and group, are good candidates for inclusion into the skiplist. Each file listed may be the literal filename or a glob-style pattern.
 
 ### Creating layers
 
-ApisCP supports creating arbitrary filesystem layers, which are synthesized when a virtual account is brought online. Additional layers can be created by first creating a directory in `/home/virtual/FILESYSTEMTEMPLATE` that will serve as the service name. Install RPMs, which will be tracked by ApisCP or manually copy files, which are not tracked on RPM updates (if applicable) to the layer. Next, enable the layer on account by creating a file named after the layer in `siteXX/info/services`. Finally, rebuild the site to synthesize its layers.
+ApisCP supports creating arbitrary filesystem layers, which are synthesized when a virtual account is brought online. Additional layers can be created by first creating a directory in `/home/virtual/FILESYSTEMTEMPLATE` that will serve as the service name. Install RPMs, which will be tracked by ApisCP or manually copy files, which are not tracked on RPM updates (if applicable) to the layer. Next, enable the layer on account by creating a file named after the layer in `siteXX/info/services`. Finally, rebuild the site to synthesize its layers. Layers are stacked in lexicographic order of `info/services`; when the same file exists in multiple layers, the layer whose name sorts first takes precedence.
 
 ```bash
 # Install tmux RPM
 yum install -y tmux
 # Create a new layer, "sampleservice"
-mkdir /home/virtual/FILESYTEMTEMPLATE/sampleservice
+mkdir /home/virtual/FILESYSTEMTEMPLATE/sampleservice
 # Install tmux RPM into sampleservice; track installation
 /usr/local/apnscp/bin/scripts/yum-post.php install tmux sampleservice
 # Run tmux on login for all bash terminals
@@ -127,7 +142,9 @@ A more detailed example is available within [Site and Plan Management](Plans.md#
 
 ## Technical details
 
-BoxFS uses OverlayFS, a union filesystem similar to AUFS and related to UnionFS. OverlayFS exhibits excellent performance over AUFS and is part of mainline kernel. OverlayFS partitions a filesystem into slices called layers. An overlay consists of a single read-write upper layer and zero or more read-only lower layers. Temporary file creation is backed by a physical work directory on a location not contained in upper or lower layers. All lower layers are immutable. Any files modified on these layers are immediately copied up to the upper layer, which is always `shadow/`. 
+BoxFS uses OverlayFS, a union filesystem similar to AUFS and related to UnionFS. OverlayFS exhibits excellent performance over AUFS and is part of mainline kernel. OverlayFS partitions a filesystem into slices called layers. An overlay consists of a single read-write upper layer and zero or more read-only lower layers. Temporary file creation is backed by a physical work directory on a location not contained in upper or lower layers. All lower layers are immutable. Any files modified on these layers are immediately copied up to the upper layer, which is always `shadow/`. Each site's overlay is mounted on `siteXX/fst` with `upperdir=shadow`, `workdir=info`, and `lowerdir` composed of every layer listed in `info/services`. The shared runtime directory `/.socket`, which carries a `/proc` mounted with `hidepid=2`, is bind-mounted into each site. 
+
+![BoxFS layer synthesis](./images/boxfs-layers.svg)
 
 Upper layers may block lower level files from visibility by setting either the `opaque` xattr or per-file by creating a character device with major/minor 0 that has the same path.
 
@@ -190,7 +207,7 @@ OverlayFS attributes reside in the **trusted** section. xattrs support user, sys
 
 ```bash
 setfattr -n trusted.overlay.opaque -v y /home/virtual/$(get_site test.test)/shadow/etc
-systemctl fsmount reload
+systemctl reload fsmount
 # Shows lower count
 ls -1 /home/virtual/test.test/etc/ | wc -l
 ```
@@ -199,7 +216,7 @@ ls -1 /home/virtual/test.test/etc/ | wc -l
 
 ```bash
 setfattr -n trusted.overlay.opaque -v n /home/virtual/$(get_site test.test)/shadow/etc
-systemctl fsmount reload
+systemctl reload fsmount
 # Shows the same count as original
 ls -1 /home/virtual/test.test/etc/ | wc -l
 ```
@@ -208,7 +225,7 @@ ls -1 /home/virtual/test.test/etc/ | wc -l
 
 ### BoxFS references previous file inode
 
-After updating the filesystem template via `systemctl reload fsmount`, inodes may not update until filesystem caches are dropped. Drop the filesystem dentry cache using option 2:
+After updating the filesystem template via `systemctl reload fsmount`, inodes may not update until filesystem caches are dropped. On 6.x kernels, such as EL10, `fsmount` drops the dentry cache automatically on reload. On other kernels drop the filesystem dentry cache using option 2:
 
 ```bash
 echo 2 > /proc/sys/vm/drop_caches

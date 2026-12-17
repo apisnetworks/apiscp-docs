@@ -11,6 +11,16 @@ Mail can be self-hosted by using the `builtin` mail provider or remotely hosted 
 * [mxroute](https://github.com/apisnetworks/apiscp-mail-mxroute): MXRoute
 * null: dummy driver that always returns success
 
+The provider assigned to new accounts is set by the `mail.default-provider` [Scope](Scopes.md), which writes *[mail]* => *provider_default* in config.ini. Providers that require a key, such as MXRoute, read a global key from `mail.default-provider-key` (*[mail]* => *provider_key*). Changing the default provider clears the default key. Individual accounts override both with the *mail*,*provider* and *mail*,*key* service values.
+
+```bash
+cpcmd scope:set mail.default-provider builtin
+# Override for a single account
+EditDomain -c mail,provider=gmail domain.com
+```
+
+`cpcmd scope:set mail.enabled false` disables the builtin mail stack (inbound SMTP, IMAP, POP3, webmail) and changes the default provider to "null". Re-enabling mail does not restore the default provider; set it back to "builtin" afterward.
+
 ## Builtin services
 
 Several services work together. The table and diagram provide a summary of these services. Documentation is provided where appropriate.
@@ -25,6 +35,9 @@ Several services work together. The table and diagram provide a summary of these
 | [maildrop](LDA.md)              | Local delivery agent                                        |
 | [PostSRSd](Smtp.md#srs)         | Sender rewriting scheme support for relayed mail            |
 | [Majordomo](Majordomo.md)       | Mailing list                                                |
+| HAProxy                         | TLS/SNI termination for SMTP, IMAP, and POP3. Enabled with mail unless `has_low_memory` is set |
+
+Webmail is provided by Roundcube, SquirrelMail, and Horde. Horde is only installed when the system PHP version is older than 8.0 (`enable_horde` in Bootstrapper).
 
 ![ApisCP mail stack](./images/mail-stack-diagram.svg)
 
@@ -36,15 +49,32 @@ Several services work together. The table and diagram provide a summary of these
 
 Both [SpamAssassin](https://spamassassin.apache.org) and [rspamd](https://rspamd.com) are offered as drop-in anti-spam solutions. SpamAssassin has better accuracy with minimal configuration, but rspamd excels in throughput and features, doubling as a DKIM signer and policy milter.
 
-Of particular importance is the placement of rspamd within the stack, which operates on inbound mail before-queue that allows rejection *at connection* that terminates an SMTP connection with a 5xx error message ("571 delivery not authorized" specifically). SpamAssassin will not generate a delivery status notification for messages marked as spam as placement before-queue induces too much connection delay that discourages timely delivery by impatient SMTP clients. In a mature rspamd cluster, filtering takes approximately 0.15 seconds per message versus 4.5 seconds in SpamAssassin.
+Of particular importance is the placement of rspamd within the stack, which operates on inbound mail before-queue that allows rejection *at connection* that terminates an SMTP connection with a 5xx error message (`554 5.7.1 Spam message rejected`). SpamAssassin will not generate a delivery status notification for messages marked as spam as placement before-queue induces too much connection delay that discourages timely delivery by impatient SMTP clients. In a mature rspamd cluster, filtering takes approximately 0.15 seconds per message versus 4.5 seconds in SpamAssassin.
 
 ### Selection
 
-Spam filter can be configured using `cpcmd scope:set mail.spam-filter FILTER` where *FILTER*  is either `spamassassin` or `rspamd`. rspamd can run in piggyback mode, that is to say it passively learns from SpamAssassin while providing policy milter capabilities. This can be enabled by enabling rspamd while selecting SpamAssassin as the spam filter.
+Spam filter can be configured using `cpcmd scope:set mail.spam-filter FILTER` where *FILTER*  is either `spamassassin` or `rspamd`. `false` disables spam filtering, which is refused while DKIM signing is enabled. rspamd can run in piggyback mode, that is to say it passively learns from SpamAssassin while providing policy milter capabilities. This can be enabled by enabling rspamd while selecting SpamAssassin as the spam filter.
 
 ```bash
+cpcmd scope:set mail.spam-filter spamassassin
 cpcmd scope:set mail.rspamd-piggyback true
-# Above implicitly sets spamfilter='spamassassin' and rspamd_enabled=true in Bootstrapper
+# Sets rspamd_enabled=true in Bootstrapper. Ignored when spam filter is rspamd.
+```
+
+### Thresholds
+
+Two Scopes control how spam is handled. Defaults depend upon the active filter.
+
+| Scope                         | Purpose                                                      | SpamAssassin | rspamd |
+| ----------------------------- | ------------------------------------------------------------ | ------------ | ------ |
+| `mail.spam-threshold`         | Score at which mail is flagged and its subject rewritten with "[SPAM]" | 5            | 8      |
+| `mail.spam-deletion-threshold` | Flagged mail at or above this score is discarded; below it, delivered to the Spam folder | 7            | 25     |
+
+`mail.spam-threshold` may not exceed the deletion threshold. It sets `spamassassin_rewrite_subject_score` (SpamAssassin's `required_score`) or `rspamd_rewrite_subject_score`. `mail.spam-deletion-threshold` sets `maildrop_delete_threshold`, which Postfix passes to [maildrop](LDA.md) as `$DELETE_THRESHOLD`. Accounts may override deletion threshold in **Mail** > **Spam Filter** or with `spamfilter:set-delivery-threshold`. With rspamd, an account threshold may not exceed 25. Note that rspamd rejects mail scoring at or above `rspamd_reject_score` (20) during the SMTP session, before maildrop is reached; see [rspamd.md](rspamd.md#action-thresholds).
+
+```bash
+cpcmd scope:set mail.spam-threshold 6
+cpcmd scope:set mail.spam-deletion-threshold 15
 ```
 
 ## Delivery requirements
@@ -157,7 +187,7 @@ dig +short TXT _netblocks.google.com
 # Reports "v=spf1 ip4:35.190.247.0/24 ip4:64.233.160.0/19 ip4:66.102.0.0/20 ip4:66.249.80.0/20 ip4:72.14.192.0/18 ip4:74.125.0.0/16 ip4:108.177.8.0/21 ip4:173.194.0.0/16 ip4:209.85.128.0/17 ip4:216.58.192.0/19 ip4:216.239.32.0/19 ~all"
 ```
 
-Of interest in this example is nesting and redirection, which SPF has several limits defined in [RFC 7208](https://tools.ietf.org/html/rfc7208). An SPF record may not exceed 512 octets (characters), which is a UDP limit imposed by DNS protocol ([RFC 1045 § 2.3.4](https://tools.ietf.org/html/rfc1035#section-2.3.4)). SPF records may at most perform 10 lookups (4.6.4), including the base SPF lookup. In the above once all SPF records are expanded it becomes 5 lookups (1 initial lookup, 1 redirect lookup, 3 includes) . `a` and `mx` also count as lookups, so the following would be 5 queries:
+Of interest in this example is nesting and redirection, which SPF has several limits defined in [RFC 7208](https://tools.ietf.org/html/rfc7208). An SPF record may not exceed 512 octets (characters), which is a UDP limit imposed by DNS protocol ([RFC 1035 § 2.3.4](https://tools.ietf.org/html/rfc1035#section-2.3.4)). SPF records may at most perform 10 lookups (4.6.4), including the base SPF lookup. In the above once all SPF records are expanded it becomes 5 lookups (1 initial lookup, 1 redirect lookup, 3 includes) . `a` and `mx` also count as lookups, so the following would be 5 queries:
 
 ```bash
 dig +short TXT example.com
@@ -178,7 +208,7 @@ DKIM records may be checked via [mimecast](https://www.dmarcanalyzer.com/dkim/dk
 
 ### DMARC
 
-[Domain-based Message Authentication, Reporting & Conformance](https://en.wikipedia.org/wiki/DMARC) despite being a mouthful provides enforcement policy for SPF and DKIM. Remember `~all` in the SPF example above? It's because DKIM has final authority. Using `-all` (hardfail) would preclude DMARC from having final say in delivery (*disposition*)  in the event of a mismatch.
+[Domain-based Message Authentication, Reporting & Conformance](https://en.wikipedia.org/wiki/DMARC) despite being a mouthful provides enforcement policy for SPF and DKIM. Remember `~all` in the SPF example above? It's because DMARC has final authority. Using `-all` (hardfail) would preclude DMARC from having final say in delivery (*disposition*)  in the event of a mismatch.
 
 A DMARC record is a TXT record with a `v=DMARC1;` preamble located under  `_dmarc` for the domain.
 
@@ -188,11 +218,11 @@ dig +short TXT _dmarc.gmail.com
 # "v=DMARC1; p=none; sp=quarantine; rua=mailto:mailauth-reports@google.com"
 ```
 
-In the above example, `v=DMARC1` is DMARC version; `p=none` reports failures, but doesn't impose disposition rules; `sp=quarantine` always quarantines mail that comes from subdomains of gmail.com; and `rua=mailto:...` is a URI to send failing messages to used in conjunction with `p=none`. `pct=` allows a policy to be applied to a percentage of such mail. In the above, since since `pct=` is absent the implied value is `p=100` or 100%.
+In the above example, `v=DMARC1` is DMARC version; `p=none` reports failures, but doesn't impose disposition rules; `sp=quarantine` always quarantines mail that comes from subdomains of gmail.com; and `rua=mailto:...` is a URI to send failing messages to used in conjunction with `p=none`. `pct=` allows a policy to be applied to a percentage of such mail. In the above, since `pct=` is absent the implied value is `pct=100` or 100%.
 
 **New in 3.2.20**
 
-DMARC records may be set in config.ini under *[mail]* => *default_dmarc*.
+DMARC records may be set in config.ini under *[mail]* => *default_dmarc*. Default value is `v=DMARC1; p=none`. If empty, no DMARC record is created.
 
 ```bash
 cpcmd scope:set cp.config mail default_dmarc "v=DMARC1; p=quarantine; pct=100;"
@@ -200,7 +230,7 @@ cpcmd scope:set cp.config mail default_dmarc "v=DMARC1; p=quarantine; pct=100;"
 systemctl restart apiscp
 ```
 
-SPF records are not applied retroactively, but can be easily done with a bulk script. Create a file named `update.php` in `/usr/local/apnscp` with the following content
+DMARC records are not applied retroactively, but can be easily done with a bulk script. Create a file named `update.php` in `/usr/local/apnscp` with the following content
 
 ```php
 <?php
@@ -269,13 +299,17 @@ Having additional IPs allows for a "hot" IP address to cool down once the proble
 ARIN justification ([RFC 2050](https://tools.ietf.org/html/rfc2050) § 2.1) is required for additional IPv4 addresses. Justification is beyond the scope of this document.
 :::
 
-To switch an IP address, use `postconf`,
+To switch an IP address, override `smtp_bind_address` with `postfix_custom_config`. Settings made directly with `postconf -e` are not tracked by [Bootstrapper](Bootstrapper.md) and may be lost on the next integrity check.
 
 ```bash
 # Set Postfix to connect to SMTP servers using 1.2.3.4
-postconf -o smtp_bind_address=1.2.3.4
-postfix reload
+cpcmd scope:set cp.bootstrapper postfix_custom_config '[smtp_bind_address:1.2.3.4]'
+upcp -sb mail/configure-postfix
 ```
+
+::: warning
+`postfix_custom_config` is a single dictionary. Setting it replaces any directives previously stored in it, so include existing overrides (`cpcmd scope:get cp.bootstrapper postfix_custom_config`) in the new value.
+:::
 
 More advanced [round-robin configurations](http://postfix.1071664.n5.nabble.com/round-robin-map-with-ipv4-and-ipv6-td104719.html) are available as well as sender-dependent transport maps that use sender domains to [bind to IPs](Smtp.md#splitting-delivery-ips) on-the-fly.
 

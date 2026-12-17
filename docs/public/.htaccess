@@ -4,4 +4,4 @@
 RewriteEngine on
 RewriteBase /
 RewriteCond %{REQUEST_FILENAME} !-f
-RewriteRule ^(.+)(?:\.html)$ $1 [R,L]
+RewriteRule ^(.+)(?!\.html)$ $1.html [R,L]

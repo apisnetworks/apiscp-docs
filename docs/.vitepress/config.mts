@@ -228,7 +228,7 @@ export default defineConfig({
   ignoreDeadLinks: [/^https?:\/\/(localhost|127\.0\.0\.1)/],
   head: [
     ['link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/icon?family=Material+Icons' }],
-    ['link', { rel: 'icon', href: '/favicon.ico' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#169a84' }],
     ['meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }],
     ['meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black' }],
@@ -243,7 +243,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
-    logo: { src: 'https://apiscp.com/images/logo-inv.svg', alt: 'ApisCP' },
+    logo: { src: '/logo.svg', alt: 'ApisCP' },
     siteTitle: 'ApisCP Docs',
     outline: { level: [2, 4] },
     editLink: {

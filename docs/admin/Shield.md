@@ -13,11 +13,32 @@ Requests are tracked by two methods: same URI and same site. An IP which exceeds
 
 `apache.shield` [Scope](Scopes.md) manages mod_shield parameters. This Scope interacts with /etc/httpd/conf.d/shield.conf and adds a 2 minute delay to reloading HTTP configuration. 
 
+Reference thresholds ship in /etc/httpd/conf.d/shield.curves, which is included by shield.conf and overwritten on package update. Make changes through the Scope, in shield.conf, or in `httpd-custom.conf`.
+
+| Setting | Directive | Default |
+| ------- | --------- | ------- |
+| page-count | `DOSPageCount` | 180 |
+| page-interval | `DOSPageInterval` | 75 |
+| site-count | `DOSSiteCount` | 500 |
+| site-interval | `DOSSiteInterval` | 75 |
+| blocking-period | `DOSBlockingPeriod` | 5 60 120 300 3600 7200 86400 |
+| http-status | `DOSHTTPStatus` | 429 |
+| canonicalize | `DOSCanonicalize` | on |
+| enabled | `DOSEnabled` | on |
+| cache | `DOSCache` | |
+
+`DOSBlockingPeriod` lists successive block durations in seconds; repeat offenses escalate through the list. All blocks are retained for 24 hours.
+
+```bash
+# Show active settings
+cpcmd scope:get apache.shield
+```
+
 *Apache directives are parenthesized for each named directive.*
 
 ### Page tracking
 
-Same URI tracks the full URI provided to Apache. When `canonical` (`DOSCanonical on|off`) is enabled (default), query strings are truncated from the request: */foo* is the same as */foo?bar=baz* and */foo?quu=qux&bar=baz*.
+Same URI tracks the full URI provided to Apache. When `canonicalize` (`DOSCanonicalize on|off`) is enabled (default), query strings are truncated from the request: */foo* is the same as */foo?bar=baz* and */foo?quu=qux&bar=baz*.
 
 `page-count` (`DOSPageCount AMOUNT`) and `page-interval` (`DOSPageInterval SECONDS`) control hit count and window. Recommended settings are a low interval and count greater than interval.
 
@@ -30,7 +51,9 @@ Above triggers protection if more than a score of 20 is reached on the same URI 
 
 ### Page deadlines
 
-Scoring may be adjusted if a response takes longer than *n* seconds using `shield-deadline` (`DOSPageDeadline DURATION SCORE|off`). Score may be any whole number, positive or negative. Deadlines are additive. Each page request always generates 1 point. Setting `off` disables this feature.
+Scoring may be adjusted if a response takes longer than *n* seconds using `apache.shield-deadline` (`DOSPageDeadline DURATION SCORE|off`). Score may be any whole number, positive or negative. Deadlines are additive. Each page request always generates 1 point. Setting `off` disables this feature.
+
+Default curve: 0 s => -1, 0.2 s => 0, 1 s => 1, 2 s => 5, 3 s => 10, 5 s => 15. `cpcmd scope:get apache.shield-deadline` reports the merged curve.
 
 ```bash
 # Any page that loads below 250 ms receives a -2 score
@@ -67,7 +90,9 @@ Above triggers protection if more than 300 requests are made within 2 seconds.
 
 ### Status penalties
 
-Scoring may be adjusted for any HTTP response code, such as a 304, 403, 404 or even a custom status like [418 I'm a teapot](https://en.wikipedia.org/wiki/Hyper_Text_Coffee_Pot_Control_Protocol) using `shield-status` (`DOSPageStatus STATUS SCORE|off`).. Status codes are evaluated from the *final* response in a processing pipeline. 
+Scoring may be adjusted for any HTTP response code, such as a 304, 403, 404 or even a custom status like [418 I'm a teapot](https://en.wikipedia.org/wiki/Hyper_Text_Coffee_Pot_Control_Protocol) using `apache.shield-status` (`DOSSiteStatusPenalty STATUS SCORE|off`). Status must be within [100, 600). Status codes are evaluated from the *final* response in a processing pipeline. 
+
+Default penalties: 301 => 25, 302 => 25, 304 => -1, 403 => 10, 404 => 50.
 
 ```bash
 # Add 50 points if HTTP status code is 418
@@ -78,7 +103,7 @@ cpcmd scope:set apache.shield-status 302 false
 cpcmd scope:set apache.shield-status 204 -5
 # Reset scoring to default
 cpcmd scope:set apache.shield-status null
-# Disable all deadline scoring
+# Disable all status scoring
 cpcmd scope:set apache.shield-status false
 # Accepted for interoperability
 cpcmd scope:set apache.shield-status off
@@ -88,7 +113,7 @@ For sites that are composed with best practices in mind, 404 and non-2xx status 
 
 ### Status handler
 
-A separate status handler named `shield-status` is available. Settings, active blocks, and individual counters for same-page and site resources are provided. 
+A separate status handler named `shield-handler` is available. Settings, active blocks, and individual counters for same-page and site resources are provided. 
 
 It may be activated with the following directives in `/etc/httpd/conf/httpd-custom.conf`:
 
@@ -111,6 +136,7 @@ HTTP blocks occur early in the pipeline before any overrides or per-directory pr
 cpcmd scope:set apache.shield-whitelist 1.2.3.1/24
 ```
 
+Whitelisting an address that is presently banned by [Rampart](../FIREWALL.md) also unbans it.
 :::
 
 ### Disabling per site
@@ -128,6 +154,15 @@ Then rebuild and reload, `htrebuild && systemctl reload httpd`.
 ```bash
 EditDomain -c shield,enabled=0 domain.com
 ```
+
+### Per-site thresholds
+
+The `shield` service group also accepts `pagecount`, `pageinterval`, `sitecount`, and `siteinterval`. Unset values (`DEFAULT`) defer to server configuration. Overrides are written to /etc/httpd/conf/siteXX/shield.
+
+```bash
+# Relax site-wide threshold for an API-heavy site
+EditDomain -c shield,sitecount=1500 -c shield,siteinterval=60 domain.com
+```
 ### Empirical estimates
 
 Running a site through webpagetest.org or using [DevTools](https://developers.google.com/web/tools/chrome-devtools) to see the average number of subrequests per page view can help you estimate a good baseline for your site. An ideal setting allows typical usage while disabling atypical extremes: bots don't adhere to netiquette when brute-forcing credentials. Some protection is necessary.
@@ -139,7 +174,9 @@ Whenever a block occurs, a separate file is created in /tmp with the blocked add
 
 ## Filtering individual resources
 
-mod_shield is context-aware using Apache directives. For example, Shield ships with a filter to restrict POST attempts to xmlrpc.php and wp-login.php. `cpcmd config:set apache.shield-wordpress-filter true` enables this filter with a very stringent post rate of 3 attempts in 2 seconds.
+mod_shield is context-aware using Apache directives. For example, Shield ships with a filter to restrict POST attempts to xmlrpc.php and wp-login.php. `cpcmd scope:set apache.shield-wordpress-filter true` enables this filter with a very stringent post rate of 3 attempts in 2 seconds to wp-login.php and 5 attempts in 60 seconds to xmlrpc.php.
+
+Likewise `cpcmd scope:set apache.shield-static-bypass true` disables counting for static assets (css, js, png, jpg, gif, webp), which is helpful for asset-heavy sites that trip site limits.
 
 As an example, the following rule applies to files named "wp-login.php", *glob is quicker than regular expression patterns by a factor of 5-10x!* If the request method isn't a POST, disable bean counting. If more than 3 POST attempts to the same resource occur within a 2 second interval, then return a `DOSHTTPStatus` response (429 Too Many Requests) and log the message via syslog to /var/log/messages. fail2ban will pick up the request and place the IP address into the temporary ban list.
 
@@ -174,15 +211,41 @@ Shield implements a cyclic shared buffer - default 512 KB - for each tracking cr
 
 Cache backend and size are both modifiable. [Redis](https://httpd.apache.org/docs/2.4/mod/mod_socache_redis.html) and [Memcached](https://httpd.apache.org/docs/2.4/mod/mod_socache_memcache.html) may be used to share hit data across servers. Latency spikes during locking may occur with either backend. 
 
-`cpcmd config:set apache.shield cache-size N`  will adjust the cache size. If no unit is specified, KB is assumed. If a cache provider other than shmcb is active, this setting has no effect.
+Cache backend and size are set via `DOSCache`, either through the `cache` setting or directly in `httpd-custom.conf`. Size is specified in bytes for shmcb.
 
-Cache size can also be set directly in `httpd-custom.conf`.
+```bash
+cpcmd scope:set apache.shield cache 'shmcb:none(1048576)'
+```
 
 ```
 # Resize cache size to 1 MB
 DOSCache shmcb:none(1048576)
 ```
 
+
+## Rampart integration
+
+Each block logs `mod_shield[PID]: Blacklisting address IP: possible DoS attack.` to syslog. The `shield` fail2ban jail converts repeat blocks into a firewall ban on ports 80 and 443. Jail parameters are Bootstrapper variables:
+
+| Variable | Default |
+| -------- | ------- |
+| f2b_shield_bantime | 180 |
+| f2b_shield_maxretry | 2 |
+| f2b_shield_findtime | 43200 |
+| f2b_shield_banaction | f2b_default_banaction |
+| f2b_shield_chain | f2b_ban_chain |
+
+```bash
+cpcmd scope:set cp.bootstrapper f2b_shield_bantime 600
+upcp -sb fail2ban/configure-jails
+# Check and lift a ban
+cpcmd rampart:is-banned 1.2.3.4 shield
+cpcmd rampart:unban 1.2.3.4 shield
+```
+
+::: tip Migrating from mod_evasive
+mod_evasive was replaced by mod_shield in July 2025. A platform migration installs mod_shield and replaces the `evasive` jail with `shield`. Former `f2b_evasive_*` overrides must be renamed to `f2b_shield_*`; confirm with `cpcmd scope:get cp.bootstrapper f2b_shield_bantime`. Legacy `apache.evasive*` Scopes map to their `apache.shield*` counterparts.
+:::
 
 ## Proxy Compatibility
 

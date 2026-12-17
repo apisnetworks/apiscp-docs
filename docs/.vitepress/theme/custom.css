@@ -15,8 +15,11 @@
 
   --vp-nav-bg-color: #f0f5f4;
 
-  --vp-home-hero-name-color: transparent;
-  --vp-home-hero-name-background: linear-gradient(120deg, #118975 30%, #1ba791);
+  /* landing page: solid name, no hero glow */
+  --vp-home-hero-name-color: var(--vp-c-brand-1);
+  --vp-home-hero-name-background: none;
+  --vp-home-hero-image-background-image: none;
+  --vp-home-hero-image-filter: none;
 }
 
 .dark {
@@ -27,11 +30,80 @@
   --vp-nav-bg-color: #1b1d20;
 }
 
-/* logo is white-on-transparent; give it the brand gradient backdrop */
-.VPNavBarTitle .logo {
-  background: radial-gradient(#118975, #1ba791);
-  border-radius: 5px;
-  padding: 2px;
+/* ---- landing page: plain and flat ---- */
+.VPHome .VPHero .image-bg {
+  display: none;
+}
+
+.VPHome .VPHero .image-src {
+  width: 100%;
+  max-width: 180px;
+}
+@media (min-width: 640px) {
+  .VPHome .VPHero .image-src { max-width: 220px; }
+}
+@media (min-width: 960px) {
+  .VPHome .VPHero .image-src { max-width: 240px; }
+}
+
+/* feature cards: hairline border, solid icon tile, no motion */
+.VPHome .VPFeatures .VPFeature {
+  border-color: var(--vp-c-divider);
+  transition: border-color 0.2s;
+}
+.VPHome .VPFeatures .VPFeature.link:hover {
+  border-color: var(--vp-c-brand-1);
+}
+.VPHome .VPFeatures .VPFeature .icon {
+  border-radius: 8px;
+  color: #fff;
+  background-color: var(--vp-c-brand-1);
+}
+.dark .VPHome .VPFeatures .VPFeature .icon {
+  color: var(--vp-c-bg);
+}
+
+/* nav bar: carry the nav background past the social icons to the right edge
+   (VitePress only colors .content-body, leaving the right gutter white) */
+@media (min-width: 960px) {
+  .VPNavBar.has-sidebar:not(.home.top) .content-body::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 100%;
+    z-index: -1;
+    width: 32px;
+    height: 100%;
+    background-color: var(--vp-nav-bg-color);
+  }
+}
+@media (min-width: 1440px) {
+  .VPNavBar.has-sidebar:not(.home.top) .content-body::after {
+    width: calc((100vw - var(--vp-layout-max-width)) / 2 + 32px);
+  }
+}
+
+/* code: light mode blocks blend into the white page; tint, outline and
+   accent them, and give inline code a brand-tinted chip */
+:root:not(.dark) {
+  --vp-code-block-bg: #f1f6f5;
+  --vp-code-block-divider-color: #d5e3df;
+  --vp-code-copy-code-bg: #e3edea;
+  --vp-code-copy-code-hover-bg: #d6e6e2;
+  --vp-code-bg: rgba(22, 154, 132, 0.1);
+  --vp-code-color: #0f6b5c;
+}
+html:not(.dark) .vp-doc div[class*='language-'] {
+  border: 1px solid #d5e3df;
+  border-left: 3px solid var(--vp-c-brand-2);
+  box-shadow: 0 1px 2px rgba(11, 79, 67, 0.06), 0 8px 18px -10px rgba(11, 79, 67, 0.22);
+}
+html:not(.dark) .vp-doc div[class*='language-'] > span.lang {
+  color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+html:not(.dark) .vp-doc :not(pre) > code {
+  border: 1px solid rgba(22, 154, 132, 0.18);
 }
 
 /* sidebar group headings in black, as before */

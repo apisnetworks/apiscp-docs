@@ -6,20 +6,25 @@ ApisCP ships with a variety of [DNS providers](https://github.com/search?q=topic
 
 ## Providers
 
-- null: dummy driver that always returns success
-- builtin: use BIND or write a [surrogate](../PROGRAMMING.md#extending-modules-with-surrogates) module to override DNS behavior
-- [powerdns](https://github.com/lithiumhosting/apnscp-powerdns): PowerDNS DNS
-- [aws](https://github.com/apisnetworks/apiscp-dns-aws): Route53 (AWS) DNS
-- [cloudflare](https://github.com/apisnetworks/apiscp-dns-cloudflare): Cloudflare DNS
-- [digitalocean](https://github.com/apisnetworks/apiscp-dns-digitalocean): DigitalOcean DNS
-- [hetzner](https://github.com/apisnetworks/apiscp-dns-hetzner): Hetzner DNS
-- [katapult](https://github.com/apisnetworks/apiscp-dns-katapult): Katapult DNS
-- [linode](https://github.com/apisnetworks/apiscp-dns-linode): Linode DNS
-- [vultr](https://github.com/apisnetworks/apiscp-dns-vultr): Vultr DNS
+- null: dummy driver that always returns success. Default when `[dns]` => `provider_default` is unset.
+- builtin: use BIND or write a [surrogate](../PROGRAMMING.md#extending-modules-with-surrogates) module to override DNS behavior. Bootstrapper assigns this provider on new installs unless `dns_default_provider` is set.
+- [powerdns](https://github.com/lithiumhosting/apnscp-powerdns): PowerDNS DNS, installed on demand by Bootstrapper (`software/powerdns` role). See [PowerDNS](dns/PowerDNS.md).
+- [aws](dns/AWS.md): Route53 (AWS) DNS
+- [cloudflare](dns/Cloudflare.md): Cloudflare DNS
+- [digitalocean](dns/Digitalocean.md): DigitalOcean DNS
+- [hetzner](dns/Hetzner.md): Hetzner Cloud DNS
+- [katapult](dns/Katapult.md): Katapult DNS
+- [linode](dns/Linode.md): Linode (Akamai) DNS
+- [vultr](dns/Vultr.md): Vultr DNS
 
-Additional providers may be created by using any of the existing DNS providers as a template. Custom providers should be located in `lib/Opcenter/Dns/Providers` and `lib/Opcenter/Mail/Providers`.  Available providers may be enumerated as the admin,
+Source for each third-party provider is bundled in `lib/Opcenter/Dns/Providers/<Name>` and mirrored on GitHub as `apisnetworks/apiscp-dns-<name>`.
 
-`cpcmd dns_providers` and `cpcmd mail_providers`.
+Additional providers may be created by using any of the existing DNS providers as a template. Custom providers should be located in `lib/Opcenter/Dns/Providers` and `lib/Opcenter/Mail/Providers` or registered from `config/custom/` (see [Registering custom providers](#registering-custom-providers)). Available providers may be enumerated as the admin,
+
+```bash
+cpcmd dns:providers
+cpcmd email:providers
+```
 
 ## Setting DNS defaults
 
@@ -30,9 +35,17 @@ cpcmd scope:set dns.default-provider cloudflare
 cpcmd scope:set dns.default-provider-key '[key:ABCDEF123,secret:AbCdEf12345,proxy:true]'
 ```
 
+Set the provider before the key: changing `dns.default-provider` clears any existing `[dns]` => `provider_key`. Both Scopes also persist the value to Bootstrapper (`dns_default_provider`, `dns_default_provider_key`), which may likewise be passed at install time with `-s dns_default_provider=cloudflare -s dns_default_provider_key='...'`. Since 3.2.42, values set through `dns.default-provider-key` are converted to a [Keyring](Authentication.md#keyring) value automatically for each provider type listed in **[auth]** => *keyring_provider_types* (default: `dns, mail`). PowerDNS is the exception; its credentials reside in `config/auth.yaml`.
+
+Credentials may be tested before assignment. This command is only available in debug mode:
+
+```bash
+env DEBUG=1 cpcmd dns:auth-test cloudflare '[key:WgBu1xfXP6wvR-ABcDe_ff]'
+```
+
 Note that all providers have different configuration requirements. Refer to the README.md bundled with each provider for more information. Provider documentation is also packaged with ApisCP in `lib/Opcenter/<Provider Type>/Providers/<Provider Name>` directory.
 
-Account owners have permission to read this configuration directive from ApisCP's API. Do not set this value or defer setting it for any account you do not want to give admin access to view your DNS keys.
+Account owners have permission to read this configuration directive from ApisCP's API. Unless the value is stored as a Keyring reference, do not set it for any account you do not want to give admin access to view your DNS keys.
 
 As an example,  an authenticated user can easily get the provider key from ApisCP's panel with a quick Javascript snippet: `apnscp.cmd("common_get_service_value", ["dns","key"], {async: false})`
 
@@ -54,12 +67,52 @@ Providers may also be configured within Nexus for the domain.
 
 **New in 3.2.42**
 
-Users can read account metadata, which makes storing secret keys in dns,key impossible. [Keyring](Authentication.md#Keyring) stores codes in `config/auth.yaml` as a reversible encryption. These codes, referenced by index, can be safely stored in account metadata as the reference and not encrypted value is referenced.
+Users can read account metadata, which makes storing secret keys in dns,key impossible. [Keyring](Authentication.md#keyring) stores codes in `config/auth.yaml` as a reversible encryption. These codes, referenced by index, can be safely stored in account metadata as the reference and not encrypted value is referenced.
 
 ```bash
 cpcmd keyring:set dns.hetzner 'mysecretkey123'
 EditDomain -c dns,provider=hetzner -c dns,key="keyring:dns.hetzner" mydomain.com
 ```
+
+## Changing providers
+
+Changing `dns`,`provider` on an account does not move records by default. Enable **[dns]** => *migrate* (experimental) to export each zone from the old provider, import it into the new provider, then remove it from the old provider during the edit.
+
+```bash
+cpcmd scope:set cp.config dns migrate true
+EditDomain -c dns,provider=cloudflare -c dns,key='[key:WgBu1xfXP6wvR-ABcDe_ff]' mydomain.com
+```
+
+Zones may also be moved by hand. `dns:export` produces BIND-style zone data that `dns:import` accepts.
+
+```bash
+cpcmd -d mydomain.com dns:export mydomain.com > /tmp/mydomain.com.zone
+cpcmd -d mydomain.com dns:import mydomain.com "$(cat /tmp/mydomain.com.zone)"
+# Or pull records from a nameserver that permits AXFR
+cpcmd -d mydomain.com dns:import-from-ns mydomain.com ns1.oldhost.com
+# Copy records from another domain hosted on the account
+cpcmd -d mydomain.com dns:import-from-domain newdomain.com mydomain.com
+```
+
+`dns:reset` restores a zone to its provisioned state and `dns:empty-zone` removes all records except SOA and NS.
+
+## Configuration
+
+DNS behavior is tuned under **[dns]** in [config.ini](Tuneables.md) using `cpcmd scope:set cp.config dns <name> <value>`.
+
+| Name | Default | Description |
+| ---- | ------- | ----------- |
+| hosting_ns | *empty* | Nameservers every hosted domain must use. Leave empty to disable nameserver checks. |
+| vanity_ns | *empty* | Alternative nameservers, any of which satisfies the nameserver check. |
+| recursive_ns | 127.0.0.1 | Recursive resolvers used to verify record visibility. |
+| lookup_timeout | 1500 | Lookup timeout in milliseconds. |
+| default_ttl | 14400 | TTL for newly created records. Providers may enforce a higher minimum. |
+| validation_wait | 10 | Maximum seconds to wait for zone propagation checks. 0 disables. |
+| subdomain_implicit_www | true | Create a www record alongside each new subdomain. |
+| migrate | false | Migrate zones on provider change, see above. |
+| uuid, uuid_name | *empty*, _apnscp_uuid | Server UUID published as a TXT record. A zone is only removed on domain deletion when its UUID record matches this server, protecting zones that moved to another server. |
+| proxy_ip4, proxy_ip6 | *empty* | Public addresses published in DNS for NAT'd servers. See [NAT](NAT.md). |
+| allocation_cidr | *empty* | Range from which IP-based sites are allocated. |
 
 
 ## Registering custom providers

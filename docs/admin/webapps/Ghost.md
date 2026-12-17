@@ -5,8 +5,32 @@ Part of the Web Apps family, Ghost supports many familiar components shared by a
 :::
 
 ::: tip
-Part of the Passenger subfamily, Ghost suports many familiar components with a few other Passenger-based apps. See [Passenger.md](Passenger.md) for additional information.
+Part of the Passenger subfamily, Ghost supports many familiar components with a few other Passenger-based apps. See [Passenger.md](Passenger.md) for additional information.
 :::
+
+## Requirements
+
+- MySQL and ssh services enabled on the account
+- At least 768 MB memory and 500 MB free storage
+- Installation on the root of a domain or subdomain, not a subdirectory
+
+Ghost is installed with [ghost-cli-lite](https://github.com/msaladna/ghost-cli-lite), a fork of ghost-cli that operates without sudo. Node is selected from the Ghost release being installed (e.g. Ghost 6 uses Node 22) and installed via nvm for the app owner. When an update crosses a Node requirement, the new Node version is installed and assigned to the app root before upgrading. Releases 5.21 through 5.24.0, which required MySQL 8, are skipped.
+
+Ghost runs under Passenger. Restart it with `ghost:restart` or **Restart App** in **Web** > **Web Apps**:
+
+```bash
+cpcmd -d domain.com ghost:restart blog.domain.com
+```
+
+## Major version upgrades
+
+Upgrades across major versions run the ghost-cli migration assistant. If it fails, the app is marked failed and the upgrade must be completed manually from the *application root*:
+
+```bash
+# Application root is the parent of the public/ document root
+cd /path/to/approot
+NODE_ENV=production nvm exec ghost update --local -f
+```
 
 ## Recovering stalled update
 

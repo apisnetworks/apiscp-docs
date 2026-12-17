@@ -4,9 +4,9 @@ title: Bacula
 
 Backup ApisCP using Bacula, host tested and approved. It's the same solution used internally with Apis Networks since 2010.
 
-This distribution allows for 2 simultaneous backup tasks. Servers are filed under `/etc/bacula/conf.d/servers/n`  where n is 1 or 2 (or more if more than 2 parallel backups requested).
+This distribution allows for 2 simultaneous backup tasks. Servers are filed under `/etc/bacula/local.d/servers/n` where n is 1 or 2 (or more if more than 2 parallel backups requested). Each slot receives its own storage device under `/home/bacula/n` and its own Full, Differential, and Incremental pools.
 
-Bacula requires 1 server designated as the **Director** (bacula-dir), which initiates backups and stores data on the **Storage Daemon** (bacula-sd); this path is /home/bacula. The Director/Storage Daemon does not have to run ApisCP. Skip down to [Manual installation](#Manual-installation) for free-form configration.
+Bacula requires 1 server designated as the **Director** (bacula-dir), which initiates backups and stores data on the **Storage Daemon** (bacula-sd); this path is /home/bacula. The Director/Storage Daemon does not have to run ApisCP. Skip down to [Manual installation](#manual-installation) for free-form configuration.
 
 Each server that is to be backed up must run a **File Daemon** (bacula-fd), also referred to as a *client*. A unique password should be generated for each client and stored in */etc/bacula/local.d/servers/n/server-name.conf* on the Director. Firewall permissions must be extended to permit access by the director.
 
@@ -14,8 +14,8 @@ Backups can be of two types,
 
 | FileSet      | Description                                                  |
 | ------------ | ------------------------------------------------------------ |
-| Client-Layer | Minimum viable backup, client data under /home/virtual/siteXX |
-| Server       | All data under / and /home except for logs and FST           |
+| Client-Layer | Minimum viable backup: `info/` and `shadow/` of each /home/virtual/siteXX (except `shadow/var/lib`), [platform metadata](../Backups.md#platform-metadata) dumps, /var/backup, and any path listed in `/etc/bacula/fileset.list` |
+| Server       | All data under / and /home except /dev, /proc, /sys, /tmp, /var/tmp, /var/log, FST, and /home/bacula |
 
 Backup clients must whitelist the Director in firewall. Director must whitelist clients in firewall. The only exception is if the Director and client are the same.
 
@@ -28,14 +28,33 @@ Installation is broken down into Director/Storage Daemon and File Daemon. The RP
 Install the dependencies and official RPM from ApisCP's Yum repository.
 
 ```bash
-yum install -y apnscp-bacula
+dnf install -y apnscp-bacula
 ```
 
-Storage Daemon, Director, and File Daemon will automatically be configured upon installation. Changes may be made to `/etc/sysconfig/bacula-vars`. Note that **SD_HOSTNAME** will default to the machine's IPv4 address. This address is sent to the backup client to inform it to connect to the Storage Daemon at this address.
+Storage Daemon, Director, and File Daemon will automatically be configured upon installation by the *bacula-setup* addin playbook. Credentials are generated and stored in `/etc/sysconfig/bacula-vars` (see [table below](#director-storage-daemon-manual-installation)), which may be edited followed by a restart of bacula-dir and bacula-sd. Note that **SD_HOSTNAME** will default to the machine's IPv4 address. This address is sent to the backup client to inform it to connect to the Storage Daemon at this address. Job notifications are sent to the local `bacula` alias, which forwards to root.
+
+Playbook defaults, such as *bacula_slot_count* (2) and *bacula_storage_path* (/home/bacula), may be overridden by rerunning the addin:
+
+```bash
+cd /usr/local/apnscp/resources/playbooks
+ansible-playbook addin.yml --extra-vars="addin=bacula-setup bacula_slot_count=3"
+```
 
 ### Configuring initial backup task
 
-A default **Client-Layer** backup task will be created that runs every night. This backs up accounts under /home/virtual as part of ApisCP. If you would like to backup the whole server, then edit `/etc/bacula/local.d/servers/1/self.conf`. Change **FileSet** from *Client-Layer* to *Server*. Any template in `conf.d/servers/` may be copied to `local.d/servers/` for customization. It will not be overwritten.
+A default **Client-Layer** backup task, "self-Backup", will be created that runs every night. This backs up accounts under /home/virtual as part of ApisCP. If you would like to backup the whole server, then edit `/etc/bacula/local.d/servers/1/self.conf`. Change **FileSet** from *Client-Layer* to *Server*. Any template in `conf.d/servers/` may be copied to `local.d/servers/` for customization. It will not be overwritten and takes precedence over `conf.d/`. Additional Bacula directives may be placed in `/etc/bacula/local.d/bacula-dir-custom.conf`.
+
+### Schedule and retention
+
+Jobs follow the "WeeklyCycle" schedule in `/etc/bacula/conf.d/schedule.conf`:
+
+| Level        | When                            | Volume retention |
+| ------------ | ------------------------------- | ---------------- |
+| Full         | 1st Sunday, 00:00               | 2 months         |
+| Differential | 2nd-5th Sunday, 05:45           | 20 days          |
+| Incremental  | Monday-Saturday, 05:45          | 4 days           |
+
+Clients retain file records for 60 days and job records for 45 days. A Full backup is forced if none exists within 2 months.
 
 ## Backup/restore crash course
 
@@ -98,7 +117,7 @@ Now that the backup has completed (`status dir` from bconsole), let's restore fr
   done
   ```
   ::: tip
-  In future iterations of ApisCP, you will be able to mark site1 from /home/virtual to restore the entire site
+  `mark site1` from /home/virtual marks the entire site, both `info/` and `shadow/`.
   :::
 8. Confirm the location to restore. By default */tmp* is used to avoid overwriting data. Type `mod` to modify the restore parameters, then change path to */* to overwrite everything.
 9. Enter `yes` to confirm everything is OK
@@ -122,7 +141,7 @@ For each server, install bacula-client, set a password, whitelist the client on 
 
 ```bash
 # On client, "server-1"
-yum install -y bacula-client
+dnf install -y bacula-client
 # Whitelist Director's IP
 cpcmd rampart:whitelist 43.2.1.5
 # Generate a random password, record it
@@ -147,7 +166,7 @@ nano 2/server-1.conf
 # Client {
 #        Name = server-1
 #        Password = "foo/bar+baz"
-#        Address = "43.2.1.5"
+#        Address = "61.2.12.11"
 #        FileSet = "Client-Layer"
 # }
 systemctl restart bacula-dir
@@ -167,7 +186,7 @@ Clone repository and install supplemental RPMs.
 
 ```bash
 git clone https://github.com/apisnetworks/apnscp-bacula
-yum install -y bacula-director bacula-client bacula-storage bacula-console
+dnf install -y bacula-director bacula-client bacula-storage bacula-console
 systemctl enable bacula-sd bacula-dir
 ```
 
@@ -198,6 +217,7 @@ Edit `/etc/sysconfig/bacula-vars`. Set the following credentials:
 
 | Variable         | Purpose                                              |
 | ---------------- | ---------------------------------------------------- |
+| DB_DRIVER        | Catalog driver, "mysql" (default) or "postgresql"    |
 | DB_HOSTNAME      | Database hostname (usually "localhost")              |
 | DB_USER          | Database username (usually "bacula")                 |
 | DB_PASSWORD      | Database password as set above (do not use "bacula") |
@@ -218,9 +238,12 @@ systemctl enable bacula-sd bacula-dir bacula-fd
 
 ### File Daemon manual installation
 
-For each device whitelist firewall using firewall-cmd.
+For each device whitelist the Director. On ApisCP use [Rampart](../../FIREWALL.md#whitelisting), otherwise use firewall-cmd. The File Daemon listens on 9102/TCP.
 
 ```bash
+# ApisCP
+cpcmd rampart:whitelist 192.168.100.1
+# Other platforms
 firewall-cmd --permanent --zone=public --add-source=192.168.100.1
 ```
 
@@ -228,11 +251,10 @@ firewall-cmd --permanent --zone=public --add-source=192.168.100.1
 
 ### Triggering dump before backup
 
-Set `manual_database_backups=true` in Bootstrapper. 
+Disable nightly database exports in anacron using the *backups.automatic-database-exports* [Scope](../Scopes.md). This sets *manual_database_backups* in Bootstrapper and removes `/etc/cron.daily/10backup_dbs`.
 
 ```bash
-cpcmd scope:set cp.bootstrapper manual_database_backups true
-upcp -sb apnscp/crons
+cpcmd scope:set backups.automatic-database-exports false
 ```
 
 Database backups may be synchronously performed as,
@@ -241,11 +263,9 @@ Database backups may be synchronously performed as,
 /usr/bin/apnscp_php /usr/local/apnscp/bin/scripts/backup_dbs.php
 ```
 
-Backup schedules may also be ignored for database backups with `--force`.
+Backup schedules may also be ignored for database backups with `--force`, which exports every database that has a [backup task](../Backups.md#database-exports).
 
-Create a new job definition that is similar to the existing "Incremental" definition.
-
-Modify the backup template base.conf by copying it to local.d. Then add the new job definition.
+Modify the backup template base.conf by copying it to local.d. Then add a RunScript to the job definition.
 
 ```bash
 cp /etc/bacula/conf.d/servers/base.conf /etc/bacula/local.d/servers/base.conf

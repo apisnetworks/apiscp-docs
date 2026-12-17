@@ -15,6 +15,8 @@ Panel proxy can be combined with [Cachet](https://cachethq.io/) to report server
 
 All components of panel proxy are available on [GitHub](https://github.com/search?q=topic%3Apanel-proxy+org%3Aapisnetworks&type=Repositories).
 
+Each ApisCP node consults cp-api when a login arrives for an account it does not host: the panel POSTs the domain to `lookup` under **[auth]** => *server_query*, sending **[auth]** => *server_key* as `X-Auth-Key` for extended results, then redirects to the server named in the response formatted through **[auth]** => *server_format*. **[auth]** => *secret* must match on every node. See [cp-proxy configuration](proxy/Proxy.md#configuration) for the full list of settings.
+
 A typical topology exists of at least 2 nodes with the cp-api on a separate node from cp-proxy/cp-collector for security. 
 
 ::: details Layout considerations

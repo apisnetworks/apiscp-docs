@@ -18,8 +18,38 @@ postconf disable_vrfy_command
 All Postfix configuration is available under [postconf(5)](http://www.postfix.org/postconf.5.html).
 
 ::: warning Bootstrapper prevails
-Be careful of using `postconf -o name=value` to adjust a value. Bootstrapper may overwrite this value! All overwrites are listed in [`vars/main.yml`](https://gitlab.com/apisnetworks/apnscp/-/blob/master/resources/playbooks/roles/mail/configure-postfix/vars/main.yml). `postfix_custom_config` is a special top-level variable that overrides Postfix configuration. See [Customizing.md](Customizing#postfix) for further information.
+Be careful of using `postconf -e name=value` to adjust a value. Bootstrapper may overwrite this value! All overwrites are listed in [`vars/main.yml`](https://gitlab.com/apisnetworks/apnscp/-/blob/master/resources/playbooks/roles/mail/configure-postfix/vars/main.yml). `postfix_custom_config` is a special top-level variable that overrides Postfix configuration. See [Customizing.md](Customizing.md#postfix) for further information.
 :::
+
+### Common tuneables
+
+| Bootstrapper variable              | Default   | Purpose |
+| ---------------------------------- | --------- | ------- |
+| `postfix_message_size_limit`       | 100000000 | Maximum message size in bytes, also applied to mailbox size limits |
+| `postfix_recipient_delimiter`      | +         | Subaddress delimiter, user+extension@domain.com |
+| `postfix_local_delivery_delay`     | 3s with SpamAssassin, else 0 | Delay between deliveries to the same recipient. Prevents a flooded mailbox from monopolizing SpamAssassin's scanners |
+| `postfix_strict_envelope`          | false     | Reject non-RFC compliant envelopes and UTF-8 without SMTPUTF8 |
+| `postfix_relay_mynetworks`         | false     | Permit unauthenticated relaying from localhost |
+| `postfix_add_sasl_auth_header`     | false     | Add authenticated username to *Received:* header |
+| `postfix_file_dbtype`              | lmdb      | Database type for local caches |
+
+`mail.insecure-ssl` [Scope](Scopes.md) re-enables TLSv1.0 and TLSv1.1 for Postfix, Dovecot, and HAProxy. Both are disabled by default.
+
+## Postscreen and DNSBLs
+
+Inbound connections on port 25 are first screened by [postscreen](http://www.postfix.org/POSTSCREEN_README.html). Clients are scored against DNSBLs listed in `postfix_dnsbl_sites`. A client whose combined weight reaches 2 (`postscreen_dnsbl_threshold`) is rejected. Negative weights designate allowlists.
+
+```yaml
+postfix_dnsbl_sites:
+  - list.dnswl.org*-2
+  - bl.spamcop.net*1
+  - b.barracudacentral.org*2
+  - zen.spamhaus.org=127.0.[0;1;2].[0..254]*2
+```
+
+Setting `postfix_postscreen_dnsbl_bypass` to `true` moves DNSBL checks from postscreen to `smtpd_recipient_restrictions` so that individual recipients may be exempted in /etc/postfix/recipient_access (run `postmap /etc/postfix/recipient_access` after editing). Weights are ignored in this mode: any listing on a blocklist rejects the message, so list allowlists before blocklists.
+
+`postfix_use_deep_protocol_tests` enables postscreen's pipelining and non-SMTP command tests. Clients that pass must reconnect before mail is accepted. Use this only with multiple MX records or with a shared cache: set `postfix_memcache_server` (`ip:port` or a UNIX socket path) so that several mail servers share address verification and postscreen results.
 
 ## Smart host support
 
@@ -28,6 +58,8 @@ A smart host relays all outbound email through a single hop. Smart hosts are hel
 The smart host hop may be configured via `cpcmd scope:set mail.smart-host`.
 
 `cpcmd scope:set mail.smart-host "'[mail.relay.com]:587'" someuser somepassword`
+
+Username and password are optional; omit both to relay through a host that authorizes by IP address. A host ending in `:465` implies SMTPS (`postfix_smtps_wrapper_mode`); set `postfix_smtps_wrapper_mode` to `False` in the cp.bootstrapper Scope if the relay instead expects STARTTLS on that port. Credentials are stored in Bootstrapper as `postfix_smarthost_credentials` and written to /etc/postfix/smarthost-auth. `cpcmd scope:get mail.smart-host` reports the configuration with the password masked.
 
 Likewise smart host support may be disabled by setting mail.smart-host to "false".
 
@@ -44,11 +76,11 @@ cpcmd scope:set cp.bootstrapper postfix_add_sasl_auth_header true
 upcp -sb mail/configure-postfix
 ```
 
-Once enabled, the username used to authenticate is logged within the Received: header. Doing so will expose user accounts, so make sure the relay that uses this information likewise removes it from the header. When doing so, if [DKIM](rspamd.md#DKIM-signing) is used, Received headers should not be signed per [RFC 4871 § 5.1](https://datatracker.ietf.org/doc/html/rfc4871#section-5.1) as Received headers would ultimately be tampered. DKIM signing does not include the Received header by default.
+Once enabled, the username used to authenticate is logged within the Received: header. Doing so will expose user accounts, so make sure the relay that uses this information likewise removes it from the header. When doing so, if [DKIM](rspamd.md#dkim-signing) is used, Received headers should not be signed per [RFC 4871 § 5.1](https://datatracker.ietf.org/doc/html/rfc4871#section-5.1) as Received headers would ultimately be tampered. DKIM signing does not include the Received header by default.
 
 ### Secure authentication
 
-ApisCP will determine the best authentication criteria using `mail.smart-host` Scope. You can adjust whether opportunistic TLS, required TLS, DANE, or no encryption is used by changing `postfix_smtp_tls_security_level`:
+ApisCP will determine the best authentication criteria using `mail.smart-host` Scope. By default, outbound SMTP uses opportunistic TLS ("may"). Configuring a smart host with `mail.smart-host` switches to required TLS ("encrypt"). You can adjust whether opportunistic TLS, required TLS, DANE, or no encryption is used by changing `postfix_smtp_tls_security_level`:
 
 | Setting     | Description                                                  |
 | ----------- | ------------------------------------------------------------ |
@@ -73,40 +105,20 @@ Create a new password via mailchannels.net's Customer Console. *username* is the
 
 `cpcmd scope:set mail.smart-host smtp.mailchannels.net username somepassword`
 
-All mail will relay through MailChannels now using the assigned credentials. SPF records may be altered by overriding the DNS template.
+All mail will relay through MailChannels now using the assigned credentials. Update the SPF record to authorize MailChannels. New domains receive the SPF record in *[mail]* => *default_spf*:
+
+```bash
+cpcmd scope:set cp.config mail default_spf "v=spf1 a mx include:relay.mailchannels.net ~all"
+```
+
+Existing domains may be updated with a bulk script as described in [Mail.md](Mail.md#spf). For changes beyond SPF, the DNS template used when mail is enabled for a domain may be overridden:
 
 ```bash
 cd /usr/local/apnscp
 install -D -m 644 resources/templates/dns/email.blade.php config/custom/resources/templates/dns/email.blade.php
 ```
 
-Then replace the records created when mail is enabled for a domain. This example is syntactically identical to the default email.blade.php template *except for the TXT record*.
-
-```php
-{{--
-        All records must not contain any indention. Validate the template with:
-        cpcmd dns:validate-template TEMPLATE_NAME
-
-        Note:
-                - dns:validate-template respects provider-specific RR capabilities.
-                - host records must include trailing period (foo.bar.com.)
-                - IN class is required, but HS and CH may also be used
-                - \Regex::DNS_AXFR_REC_DOMAIN is used for validation
-                - $ips refers to mail server IPs
---}}
-{!! ltrim(implode('.', [$subdomain, $zone]), '.') !!}. {!! $ttl !!} IN MX 10 mail.{{ $zone }}.
-{!! ltrim(implode('.', [$subdomain, $zone]), '.') !!}. {!! $ttl !!} IN MX 20 mail.{{ $zone }}.
-{!! ltrim(implode('.', [$subdomain, $zone]), '.') !!}. {!! $ttl !!} IN TXT "v=spf1 a mx include:relay.mailchannels.net ?all"
-@foreach($ips as $ip)
-@php $rr = false === strpos($ip, ':') ? 'A' : 'AAAA'; @endphp
-@foreach(['mail','horde','roundcube'] as $mailsub)
-{!! ltrim(implode('.', [$mailsub, $zone]), '.') !!}. {!! $ttl !!} IN {!! $rr !!} {!! $ip !!}
-@endforeach
-@endforeach
-
-```
-
-Restart ApisCP after making changes. Altering SPF records for other outbound filters follows the same SPF logic as with the above MailChannels.
+Edit the copy in `config/custom/`, validate it with `cpcmd dns:validate-template email`, then restart ApisCP. The stock template provisions A/AAAA records for *mail*, *horde*, and *roundcube*, an MX record, the SPF record from *default_spf*, the DMARC record from *default_dmarc* (if set), and a DKIM record when [DKIM signing](rspamd.md#dkim-signing) is enabled. Altering SPF records for other outbound filters follows the same logic as with MailChannels.
 
 ## Alternative transports
 
@@ -114,7 +126,7 @@ ApisCP contains two transports named *oneshot* and *relaylim* that affect Postfi
 
 ### oneshot transport
 
-Attempt to deliver the message once. If it fails, the message will not be retried.
+Attempt to deliver the message once. If it fails, the message will not be retried. Failed deliveries fall back to an internal listener on port 10029 that rejects every message, which generates an immediate bounce.
 
 ### relaylim transport
 
@@ -163,6 +175,8 @@ Without SRS a message from qux.com delivered to baz@bar.com that in turn forward
 
 At this time any message that arrives from a remote MTA will be rewritten with SRS. Any message originating from the server (excludes transitory forwards) will not be rewritten.
 
+SRS is provided by PostSRSd (`postsrsd` service), which is enabled whenever mail is enabled. The SRS secret may be rolled with `cpcmd email:roll-srs` or automatically by setting *[mail]* => *srs_autoroll* to an interval in seconds. Rolling invalidates bounces for messages forwarded under the previous secret.
+
 ::: warning SRS replay
 SRS is vulnerable to specialized replay attacks to single addresses. While the exploitability benefit is limited, the server may be configured to auto-roll the secret. See [SECURITY.md](../SECURITY.md#srs-replay).
 :::
@@ -181,7 +195,7 @@ mail('user@example.com', 'Subject Line', 'Email body', ['From' => 'help@apiscp.c
 
 ## DKIM signing
 
-DKIM requires rspamd usage. See [rspamd.md](rspamd.md#DKIM-signing) for further information.
+DKIM requires rspamd usage. See [rspamd.md](rspamd.md#dkim-signing) for further information.
 
 ## Splitting delivery IPs
 
@@ -204,7 +218,7 @@ A new transport called `mydomain.com-out` is created that invokes the `smtp` pro
 Add a new sender transport in `/etc/postfix/sender_transport`. For all mail from @mydomain.com to send through this transport specify:
 
 ```
-@mydomain mydomain.com-out:
+@mydomain.com mydomain.com-out:
 ```
 
 Lastly run `postmap /etc/postfix/sender_transport` to recompile the map and `upcp -sb mail/configure-postfix` to update master.cf.

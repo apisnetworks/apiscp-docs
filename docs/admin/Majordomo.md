@@ -2,6 +2,26 @@
 title: Majordomo
 ---
 
+Majordomo provides mailing lists for accounts on the builtin mail provider. It is controlled by the *mlist* service: `mlist,enabled` toggles mailing lists and `mlist,max` limits the number of lists an account may create (`None` for unlimited).
+
+```bash
+EditDomain -c mlist,enabled=1 -c mlist,max=5 domain.com
+```
+
+Lists are managed from **Mail** > **Mailing Lists** or with the `majordomo` API module.
+
+```bash
+# Create a list owned by the Site Administrator email on the primary domain
+cpcmd -d domain.com majordomo:create-mailing-list test-list SOMEPASSWORD
+# Replace membership, one address per line
+cpcmd -d domain.com majordomo:set-mailing-list-users test-list $'andy@example.com\nmatt@example.com'
+cpcmd -d domain.com majordomo:get-mailing-list-users test-list
+cpcmd -d domain.com majordomo:list-mailing-lists
+cpcmd -d domain.com majordomo:delete-mailing-list test-list
+```
+
+The domain must be configured to handle mail on the server. Creating a list adds the following aliases on that domain: *LIST*, *LIST*-request, *LIST*-owner, owner-*LIST*, and *LIST*-approval. The owner and approval addresses forward to the list owner. *majordomo* and *majordomo-owner* are added when the first list on a domain is created. New lists restrict posting to members (`restrict_post`) and enable `resend_dmarc`, which rewrites *From:* to the list address to avoid DMARC violations on resent mail.
+
 ## Using the "majordomo" helper
 To be added to a list, a user simply sends a message to Majordomo. A "majordomo" control user is created when the first mailing list is generated.
 
@@ -20,11 +40,11 @@ To list all available commands, send an email with an empty subject line and the
 1. Mail is received on the list name from an authorized sender, test-list@apnscp.com
 2. List name is a system alias that expands to the Majordomo wrapper of the form *test-list+apnscp.com*
 3. Majordomo wrapper is invoked from alias expansion in /etc/aliases to `env HOME=/usr/lib/majordomo /usr/lib/majordomo/wrapper resend -C /home/virtual/site1/fst/etc/majordomo-apnscp.com.cf -l test-list -h apnscp.com test-list-outgoing+apnscp.com`
-4. For each user in siteXX/var/lib/majordomo/lists/NAME, an email is generated
+4. For each user in siteXX/fst/var/lib/majordomo/lists/NAME, an email is generated
 
 ### Simulating a delivery
 
-Majordomo's wrapper `/usr/lib/majordomo/majordomo` may be invoked directly with a sample email to evaluate its behavior. 
+Majordomo's wrapper `/usr/lib/majordomo/wrapper` may be invoked directly with a sample email to evaluate its behavior. 
 
 ```bash
 env HOME=/usr/lib/majordomo /usr/lib/majordomo/wrapper resend -C /home/virtual/site1/fst/etc/majordomo-apnscp.com.cf -l test-list -h apnscp.com test-list-outgoing+apnscp.com <<- EOF
@@ -40,7 +60,7 @@ EOF
 
 ::: tip
 
-The sender's address (From:) must be a member of the mailing list to avoid rejection. siteXX/var/lib/majordomo/lists/NAME contain all members for a given list.
+The sender's address (From:) must be a member of the mailing list to avoid rejection. siteXX/fst/var/lib/majordomo/lists/NAME contain all members for a given list. List settings are stored in NAME.config in the same directory.
 
 :::
 

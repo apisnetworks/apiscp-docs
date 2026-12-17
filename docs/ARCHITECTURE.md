@@ -33,7 +33,7 @@ ApisCP uses a variety of services managed directly by ApisCP with minimal config
 |                              | Pagespeed     | [HTML rendering optimizer](./admin/Benchmarking.md#optimizing-render) |
 |                              | mod_cache     | [Output cache](./admin/Benchmarking.md#output-cache)         |
 | **Web application firewall** |               |                                                              |
-|                              | Evasive       | [Brute-force protection](./admin/Evasive.md)                 |
+|                              | Shield        | [Brute-force protection](./admin/Shield.md)                  |
 |                              | Fortification | [Privilege separation framework](./admin/Fortification.md)   |
 |                              | ModSec        | [Malware protection](./admin/ModSecurity.md)                 |
 |                              | ClamAV        | Malware scanner                                              |

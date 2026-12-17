@@ -15,6 +15,8 @@ git clone https://github.com/apisnetworks/apiscp-webapp-demo config/custom/webap
 ./composer dumpautoload -o
 ```
 
+A *composer.json* within `config/custom/webapps/<name>/` is merged into ApisCP's Composer configuration, so third-party dependencies are installed by running `./composer update` from `/usr/local/apnscp`.
+
 Next, tell ApisCP to load a new module called "demo2" and new Web App called "demo" in `config/custom/boot.php`. Create the file if it does not yet exist. This is used for adding additional features early in the request lifecycle.
 
 ```php
@@ -42,7 +44,13 @@ demo
 
 ```
 
+Restart ApisCP once registered to flush the cached list of known apps and view paths.
+
+```bash
+systemctl restart apiscp
+```
+
 ::: tip
-Only native app templates may be overridden by creating the same structure in `config/custom/webapps/views/`
+Views of native apps may be overridden by creating the same structure in `config/custom/webapps/<app>/views/`, e.g. `config/custom/webapps/wordpress/views/options-install.blade.php`.
 :::
 

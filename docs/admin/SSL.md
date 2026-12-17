@@ -1,6 +1,6 @@
 # SSL
 
-SSL is provided through [Let's Encrypt](https://letsencrypt.org), a free domain-validated SSL service. ApisCP v3.1 implements ACME v2 protocol, which supports both domain and wildcard SSL certificates as well as DNS, HTTP, and ALPN validation methods. ALPN is not used as a challenge method at this time.
+SSL is provided through [Let's Encrypt](https://letsencrypt.org), a free domain-validated SSL service. ApisCP implements the ACME v2 protocol, which supports both domain and wildcard SSL certificates as well as DNS, HTTP, and ALPN validation methods. ApisCP solves `http-01` and `dns-01` challenges; `tls-alpn-01` is skipped through **[letsencrypt]** => *disabled_challenges*.
 
 Issuance attempts to protect itself from failures by applying IP verification and allowing hostnames to be removed from the set ("strict mode") if it would satisfy issuance. These behaviors may be configured globally in [config.ini](Tuneables.md) or per-account via Account > Settings > SSL.
 
@@ -73,7 +73,7 @@ What if an account has 5 different domains and 20 subdomains? Manually unrolling
 env DEBUG=1 cpcmd -d example.com letsencrypt:bootstrap
 ```
 
-Domains with managed DNS will consolidate multiple subdomains to a wildcard certificate. Transient DNS errors are retried over the next 72 hours until all domains attached to an account may be verified.
+Domains with managed DNS will consolidate multiple subdomains to a wildcard certificate. Bootstrapping runs as a background job and covers at most 100 hostnames. A failed attempt is retried every 12 hours up to **[letsencrypt]** => *bootstrap_attempts* times (default 3) to accommodate DNS changes. Setting **[letsencrypt]** => *auto_bootstrap* to true, or passing `--bootstrap` to AddDomain, runs this automatically on site creation.
 
 This does not work when the domain's public IP address does not match the expected public IP, such as if the domain is behind [Cloudflare](dns/Cloudflare.md) proxy.
 
@@ -128,7 +128,7 @@ HTTP staging checks a URI for the Let's Encrypt payload. In the above example, w
 mkdir -p /var/www/html/.well-known/acme-challenge
 echo 'JSauNS-u2QmqMZfnyljdbD9PTWF39-W7mMvBPuOf294.eBTzuQcWvH6qMui1h0LTUCEYFIbxlCTafdxpVRJU-KY' > '/var/www/html/.well-known/acme-challenge/JSauNS-u2QmqMZfnyljdbD9PTWF39-W7mMvBPuOf294'
 # Verify it's reachable
-curl -H http://mydomain.com/.well-known/acme-challenge/JSauNS-u2QmqMZfnyljdbD9PTWF39-W7mMvBPuOf294
+curl -i http://mydomain.com/.well-known/acme-challenge/JSauNS-u2QmqMZfnyljdbD9PTWF39-W7mMvBPuOf294
 ```
 
 ::: warning
@@ -136,7 +136,7 @@ curl -H http://mydomain.com/.well-known/acme-challenge/JSauNS-u2QmqMZfnyljdbD9PT
 :::
 
 #### Staging DNS
-Wildcard SSL records must use DNS  to complete the challenge. To complete a DNS challenge, create a DNS TXT record named "\_acme\_challenge" on the hostname for which you're requesting DNS. \*.foo.com would require a record named "\_acme\_challenge.foo.com" as would a DNS challenge on foo.com.
+Wildcard SSL records must use DNS to complete the challenge. To complete a DNS challenge, create a DNS TXT record named "\_acme-challenge" on the hostname for which you're requesting DNS. \*.foo.com would require a record named "\_acme-challenge.foo.com" as would a DNS challenge on foo.com.
 
 Payload data must be the base64-encoded sha256 hash of *payload*. In the above example, this can be computed using basic shell scripts:
 
@@ -145,11 +145,11 @@ echo -n 'y8SB_bt3yw-WgW9qpbsycaf5JohZJ2O4Mg5WttMXEPc.eBTzuQcWvH6qMui1h0LTUCEYFIb
 # Produces 'wA1Vss7jqjQ-FYQ3Jvs99ZWg9sg8Stafh6KjEjxY9J4'
 ```
 
-Now take your payload and add a DNS record named\ _acme\_challenge.
+Now take your payload and add a DNS record named "\_acme-challenge".
 
 ```bash
 # Specify "30" to use a 30 second TTL so the record isn't cached for long
-cpcmd -d mydomain.com dns:add-record mydomain.com '' TXT 'wA1Vss7jqjQ-FYQ3Jvs99ZWg9sg8Stafh6KjEjxY9J4' 30
+cpcmd -d mydomain.com dns:add-record mydomain.com _acme-challenge TXT 'wA1Vss7jqjQ-FYQ3Jvs99ZWg9sg8Stafh6KjEjxY9J4' 30
 ```
 
 ::: tip
@@ -195,10 +195,11 @@ All locations are prefixed **/etc/pki** unless noted.
 | Location                                                     | Remarks                                                      |
 | ------------------------------------------------------------ | ------------------------------------------------------------ |
 | tls/certs/server.pem                                         | System certificate                                           |
-| tls/ca-trust/source/anchors                                  | Location to inject additional certificates (see [Trusting self-signed certificates](#trusting-self-signed-certificates) below) |
-| /usr/local/apnscp/storage/certificates/data/certs/ACME-SERVER | Let's Encrypt account certificates                           |
-| siteXX/fst/etc/httpd/conf.d/                                 | Apache SSL certificates                                      |
-| /etc/haproxy/ssl.d                                           | IMAP/POP3 SSL termination certificates (mirrors httpd/conf.d/) |
+| ca-trust/source/anchors/                                     | Location to inject additional certificates (see [Trusting self-signed certificates](#trusting-self-signed-certificates) below) |
+| /usr/local/apnscp/storage/certificates/data/certs/ACME-SERVER/ | Let's Encrypt certificates, one directory per site. The server certificate is stored as *MAIN*. |
+| /home/virtual/siteXX/fst/etc/httpd/conf/ssl.crt/, ssl.key/   | Apache SSL certificate and key for an account                |
+| /etc/httpd/conf/siteXX.ssl/                                  | Per-account directives included in the SSL virtual host      |
+| /etc/haproxy/ssl.d/                                          | IMAP/POP3/SMTP SSL termination certificates (mirrors account certificate) |
 
 ## Issuance process
 
@@ -211,7 +212,7 @@ cpcmd scope:set cp.config letsencrypt lookahead_days 20
 cpcmd scope:set cp.config letsencrypt lookbehind_days -1
 ```
 
-Once a certificate order has completed, it is stored under ACME-SERVER/siteXX. The certificate is then copied into siteXX/fst/etc/httpd/conf/ssl.crt and ssl.key directories. Additionally, if haproxy is used for mail (when `cpcmd scope:get cp.config mail proxy` is "haproxy"), then a PEM is also copied as `/etc/haproxy/ssl.d/siteXX`.
+Once a certificate order has completed, it is stored under ACME-SERVER/siteXX (ACME-SERVER/MAIN for the server certificate). The certificate is then copied into siteXX/fst/etc/httpd/conf/ssl.crt and ssl.key directories. Additionally, if haproxy is used for mail (when `cpcmd scope:get cp.config mail proxy` is "haproxy"), then a PEM is also copied as `/etc/haproxy/ssl.d/siteXX`.
 
 A completed certificate resides in 3 places: Let's Encrypt storage in storage/certificates, Apache config in `httpd/conf/ssl.{key,crt}`, and haproxy (for SMTP/IMAP/POP3) in `/etc/haproxy/ssl.d`.
 
@@ -223,6 +224,8 @@ Mechanisms are negotiated on appropriateness. ApisCP will attempt two mechanisms
 `http` method is used if the hostname is not a wildcard (`*.domain.com`). `dns` is used if the hostname *is* a wildcard or the IP address returned from resolvers configured in /etc/resolv.conf does not match the IP address on the site (`cpcmd -d domain.com dns:get-public-ip`). 
 
 *Note*: `dns` is only used for non-wildcard domains if IP verification is disabled for the request ([config.ini](Tuneables.md) or Account > Settings > SSL in the UI).
+
+![Certificate issuance flow](./images/ssl-issuance-flow.svg)
 
 Mechanisms may be forced for a given hostname using `letsencrypt:use-mechanism(string $domain, ?string $mechanism)`.
 
@@ -236,14 +239,51 @@ cpcmd -d domain.com letsencrypt:use-mechanism '*.domain.com' http
 cpcmd -d domain.com letsencrypt:use-mechanism '*.domain.com' null
 ```
 
+## Configuration
+
+Let's Encrypt behavior is controlled under **[letsencrypt]** in [config.ini](Tuneables.md), e.g. `cpcmd scope:set cp.config letsencrypt verify_ip false`.
+
+| Name | Default | Description |
+| ---- | ------- | ----------- |
+| debug | true | Issue from the staging server. Bootstrapper (`apnscp/register-ssl`) disables it once server hostnames are configured. Toggled with the `ssl.debug` Scope, which also restarts ApisCP. |
+| verify_ip | true | Drop hostnames whose DNS does not resolve to the account before ordering. |
+| strict_mode | false | Fail renewal entirely if any hostname fails. |
+| alternative_form | false | Add www/non-www counterpart of each hostname. Requires *verify_ip*. |
+| additional_certs | *empty* | Extra hostnames on the server certificate. Managed by the `ssl.request` Scope. |
+| lookahead_days, lookbehind_days | 10, 0 | Renewal window relative to expiry. |
+| notify_failure | true | Email **[crm]** => *copy_admin* on renewal failure. |
+| unify_registration | true | Register all orders under a single ACME account using the admin email. |
+| auto_bootstrap | false | Run `letsencrypt:bootstrap` on site creation. |
+| bootstrap_attempts | 3 | Bootstrap retries, 12 hours apart. |
+| disabled_challenges | tls-alpn | Comma-delimited challenge types to skip. |
+| dns_validation_wait | 30 | Maximum seconds to wait for DNS challenge propagation. |
+| preferred_root | *empty* | Follow alternate chains until the root contains this string, e.g. "ISRG Root X2". Fuzzy, "ISRG Root" matches X1 and X2. Unset uses the issuer's default chain. |
+
+`ssl.request` replaces the server certificate hostname list, then runs the `apnscp/register-ssl` Bootstrapper role to issue it.
+
+```bash
+cpcmd scope:set ssl.request '[svr1.mydomain.com,cp.mydomain.com]'
+```
+
 ## Mass reissuance
 
-ApisCP provides a script to facilitate mass reissuance of all installed certificates. This may be useful in situations where network connectivity prohibits automatic reissuance over an extended period governed by a lookaround range in config.ini. It accepts 1 argument, a directory to enumerate. By default, certificates are installed under *storage/certificates/data/certs/acme-v02.api.letsencrypt.org.directory*.
+ApisCP provides a script to facilitate mass reissuance of all installed certificates. This may be useful in situations where network connectivity prohibits automatic reissuance over an extended period governed by a lookaround range in config.ini. It accepts an optional directory to enumerate, which defaults to the active ACME server's storage, *storage/certificates/data/certs/acme-v02.api.letsencrypt.org.directory* in production.
 
 ```bash
 cd /usr/local/apnscp/
-apnscp_php bin/scripts/reissueAllCertificates.php /usr/local/apnscp/storage/certificates/data/certs/acme-v02.api.letsencrypt.org.directory
+# Preview which certificates would renew
+apnscp_php bin/scripts/reissueAllCertificates.php --dry-run
+# Renew everything that expires within lookahead_days, including expired certificates up to 30 days old
+apnscp_php bin/scripts/reissueAllCertificates.php --lookbehind=-30
 ```
+
+| Option | Description |
+| ------ | ----------- |
+| --dry-run | List certificates that would be renewed |
+| --force | Renew regardless of expiration window |
+| --lookbehind=N | Override **[letsencrypt]** => *lookbehind_days* |
+
+After processing storage, active accounts are scanned. A Let's Encrypt certificate installed on an account but missing from storage is imported, then evaluated for renewal. Certificates issued by other authorities are skipped.
 
 ## Importing certificates
 
@@ -269,7 +309,7 @@ Alternatively, the API method `ssl:install` does this automatically as well as c
 cpcmd -d domain.com ssl:install "$(cat /path/to/server.key)" "$(cat /path/to/server.crt)" "$(cat /path/to/bundle.crt)"
 ```
 
-SSL will activate in 2 minutes or less depending upon what *[httpd]* => *reload_delay* is set to in [config.ini](https://gitlab.com/apisnetworks/apnscp/blob/master/config/config.ini).
+SSL will activate in 2 minutes or less depending upon what *[httpd]* => *reload_delay* is set to in [config.ini](Tuneables.md).
 
 But a greater question exists, why bother with EV when [EV certificates are dead](https://www.troyhunt.com/extended-validation-certificates-are-really-really-dead/)?
 
@@ -295,7 +335,7 @@ cpcmd ssl:trust-endpoint https://1.2.3.4:2083/
 
 ## Troubleshooting
 
-ApisCP provides an easy way to request SSL certificates from Let's Encrypt's staging server. The staging server grants much higher [rate-limits](https://letsencrypt.org/docs/rate-limits/) on SSL issuance. *Certificates issued through "Fake LE Intermediate X1" are untrusted in browser.*
+ApisCP provides an easy way to request SSL certificates from Let's Encrypt's staging server. The staging server grants much higher [rate-limits](https://letsencrypt.org/docs/rate-limits/) on SSL issuance. *Certificates issued through the staging hierarchy, e.g. "(STAGING) Pretend Pear X1", are untrusted in browser.*
 
 To proceed, enable [letsencrypt] => debug in config.ini. Verbosity is increased that may help ferret out failures in reissuance. Let's assume the server is failing to issue; it can be easily extended on a per-site basis by adding `-d siteXX` or `-d domain.com` to cpcmd.
 
@@ -303,6 +343,8 @@ To proceed, enable [letsencrypt] => debug in config.ini. Verbosity is increased 
 # Issue invalid certificate with high error tolerance
 cpcmd scope:set cp.config letsencrypt debug true
 systemctl restart apiscp
+# Equivalent to the above two commands
+cpcmd scope:set ssl.debug true
 env DEBUG=1 cpcmd letsencrypt:request '[svr1.domain.com]'
 ```
 
@@ -336,7 +378,7 @@ env DEBUG=1 cpcmd letsencrypt:request '[svr1.domain.com]'
 ```
 
 ::: warning Panel vs Let's Encrypt debugging
-Two forms of debugging are used above. Panel debugging for verbose operation (`cp.debug true`) and Let's Encrypt debugging that uses LE's staging server (**Fake LE Intermediate X1**). Staging doesn't impose the same rate-limiting as LE's production server.
+Two forms of debugging are used above. Panel debugging for verbose operation (`cp.debug true`) and Let's Encrypt debugging that uses LE's staging server. Staging doesn't impose the same rate-limiting as LE's production server.
 
 Be sure to turn [letsencrypt] => debug off (`cp.config letsencrypt debug false`) once the underlying cause is resolved. SSL must be requested again as well.
 :::

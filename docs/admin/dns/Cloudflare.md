@@ -1,6 +1,6 @@
 # Cloudflare DNS Provider
 
-This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS support for accounts that use Cloudflare. This provider is built into apnscp.
+This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use Cloudflare. This provider is built into ApisCP.
 
 ## Configuring
 
@@ -8,13 +8,15 @@ This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS suppor
 EditDomain -c dns,provider=cloudflare -c dns,key='[key:abcdef012456789,email:foo@bar.com,proxy:false]' domain.com
 ```
 
-Where the key is created within Cloudflare. See [Where do I find my Cloudflare API key](https://support.cloudflare.com/hc/en-us/articles/200167836-Where-do-I-find-my-Cloudflare-API-key-). `email` and `key` are mandatory variables. 
+Where the key is created within Cloudflare. See [Where do I find my Cloudflare API key](https://support.cloudflare.com/hc/en-us/articles/200167836-Where-do-I-find-my-Cloudflare-API-key-). `key` is mandatory. `email` is only required with the Global API Key, which is used when `email` is present *and* `key` is hexadecimal. A non-hexadecimal `key` is treated as an [API token](#using-api-tokens); any `email` supplied with it is discarded with a warning.
 
-* `proxy` (true/false)- optionally set all records created to proxy through CF, i.e. be behind CF's IP address. 
-* `jumpstart` (true/false)- imports records based on Cloudflare scan
+* `proxy` (true/false, default false)- optionally set all records created to proxy through CF, i.e. be behind CF's IP address. 
+* `jumpstart` (true/false, default false)- imports records based on Cloudflare scan when the zone is created
+
+Records have a minimum TTL of 120 seconds. Cloudflare does not permit programmatic DNS management of *.cf*, *.ga*, *.gq*, *.ml*, and *.tk* domains.
 
 ### Using API tokens
-An restrictive API token may be used instead of the API key that grants unrestricted access to one's account. When creating an API token in Cloudflare, ensure that **Zone.Zone** and **Zone.DNS** privileges are enabled with *edit* access.
+A restrictive API token is preferred over the Global API Key, which grants unrestricted access to one's account. When creating an API token in Cloudflare, ensure that **Zone.Zone** and **Zone.DNS** privileges are enabled with *edit* access.
 This token may be specified on a line by itself or mixed with additional options:
 
 ```bash
@@ -25,7 +27,7 @@ EditDomain -c dns,provider=cloudflare -c dns,key='WgBu1xfXP6wvR-ABcDe_ff' domain
 
 ### Setting as default
 
-Cloudflare may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://gitlab.com/apisnetworks/apnscp/blob/master/docs/admin/Scopes.md). When adding a site in Nexus or [AddDomain](https://hq.apnscp.com/working-with-cli-helpers/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+Cloudflare may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 
@@ -47,7 +49,7 @@ This module provides another safe location for a global key setting in `config/a
 
 ### Safely setting global default
 
-Cloudflare settings may be located in `config/auth.yaml`, which is outside the visibility of site owners. Global settings will be used only if *dns*,*key* is set to null/None. All other values are broken out as separate fields, that is to say key must be scalar and may not be an inline complex type (*[key:val,key2:val2]*).
+Cloudflare settings may be located in `config/auth.yaml`, which is outside the visibility of site owners. Recognized fields are `key`, `email`, `proxy`, and `jumpstart`. Global settings will be used only if *dns*,*key* is set to null/None. All other values are broken out as separate fields, that is to say key must be scalar and may not be an inline complex type (*[key:val,key2:val2]*).
 
 ```yaml
 cloudflare:

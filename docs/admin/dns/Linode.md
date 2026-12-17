@@ -1,6 +1,6 @@
 # Linode DNS Provider
 
-This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS support for accounts that use Linode. This provider is built into apnscp.
+This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use Linode. This provider is built into ApisCP.
 
 ## Configuring
 
@@ -8,11 +8,11 @@ This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS suppor
 EditDomain -c dns,provider=linode -c dns,key=abcdef1234567890 domain.com
 ```
 
-Where the key is created within Linode. See Linode: [API Key](https://www.linode.com/docs/platform/api/getting-started-with-the-linode-api/) for information.
+Where the key is a Linode personal access token (64 hexadecimal characters) with **Domains** read/write access. See Linode: [Get started with the Linode API](https://techdocs.akamai.com/linode-api/reference/get-started) for information. ApisCP uses the Linode v4 API, `https://api.linode.com/v4/`.
 
 ### Setting as default
 
-Linode may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://gitlab.com/apisnetworks/apnscp/blob/master/docs/admin/Scopes.md). When adding a site in Nexus or [AddDomain](https://hq.apnscp.com/working-with-cli-helpers/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+Linode may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 

@@ -1,6 +1,6 @@
 # Docker
 
-ApisCP does not yet provide direct support for Docker, but it's easy to integrate into ApisCP. 
+ApisCP does not provide direct support for Docker, but it's easy to integrate into ApisCP. 
 
 ## Installation
 
@@ -8,37 +8,15 @@ ApisCP does not yet provide direct support for Docker, but it's easy to integrat
 The instructions contained herein assume you are the only person managing accounts on this server. 
 :::
 
-### CentOS 7
-Install the `docker` package using `yum`, then replicate it into the [filesystem template](Filesystem.md#filesystem-template).
+### RHEL 8+ (AlmaLinux, Rocky Linux)
+
+Docker CE is not shipped by Red Hat, which provides [Podman](https://developers.redhat.com/blog/2020/11/19/transitioning-from-docker-to-podman/) as an alternative. Add Docker's repository, install `docker-ce` and its Compose plugin, then replicate them into the [filesystem template](Filesystem.md#filesystem-template). Podman, runc, and packages that depend on them (e.g. *cockpit-podman*) conflict with `containerd.io` and are removed by `--allowerasing`.
 
 ```bash
-yum install -y docker
-/usr/local/apnscp/bin/scripts/yum-post.php install -d docker siteinfo
-mkdir -p /home/virtual/FILESYSTEMTEMPLATE/siteinfo/etc/sysconfig
-cp -dp /etc/sysconfig/docker /home/virtual/FILESYSTEMTEMPLATE/siteinfo/etc/sysconfig/
-systemctl reload fsmount
-```
-
-Files in `/etc/sysconfig` are typically skipped during filesystem replication. Populate this file to avoid any complications during initialization.
-
-::: warning CentOS 7 rhsm hotfix
-Broken package dependencies create a circular link in CentOS 7 for RedHat's subscription manager, required by Docker. Remove the dangling link, then download the CA/intermediate certs directly from RedHat ([CentOS #14785](https://bugs.centos.org/view.php?id=14785)):
-
-```bash
-rm -f /etc/rhsm/ca/redhat-uep.pem
-openssl s_client -showcerts -servername registry.access.redhat.com -connect registry.access.redhat.com:443 </dev/null 2>/dev/null | openssl x509 -text > /etc/rhsm/ca/redhat-uep.pem
-cp -fpldR /etc/rhsm /home/virtual/FILESYSTEMTEMPLATE/siteinfo/etc/
-```
-:::
-
-### CentOS 8/Stream
-
-`docker-ce` package replaces `docker` in CentOS 8. CentOS 8 replaces Docker with [Podman](https://developers.redhat.com/blog/2020/11/19/transitioning-from-docker-to-podman/) as a noteworthy alternative. To run Docker on a CentOS 8+ platform, Cockpit must be removed as well as an additional repository added that contains `docker-ce` and dependencies.
-
-```bash
-dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
-dnf install -y --allowerasing docker-ce
-/usr/local/apnscp/bin/scripts/yum-post.php install -d docker-ce siteinfo
+dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+dnf install -y --allowerasing docker-ce docker-ce-cli containerd.io docker-compose-plugin
+/usr/local/apnscp/bin/scripts/yum-post.php install -d docker-ce-cli siteinfo
+/usr/local/apnscp/bin/scripts/yum-post.php install -d docker-compose-plugin siteinfo
 systemctl reload fsmount
 ```
 
@@ -120,8 +98,12 @@ Apache will try multiple files to determine which file to serve when no file is 
 Run Zeppelin, and you're done!
 
 ```bash
-docker run -d  -p 8082:8080 --name zeppelin apache/zeppelin:0.9.0 
+docker run -d -p 127.0.0.1:8082:8080 --name zeppelin apache/zeppelin:0.9.0
 ```
+
+::: warning Published ports bypass Rampart
+Docker inserts its own firewall rules for published ports, which take effect before the [firewall](../FIREWALL.md) rules managed by ApisCP. A port published as `-p 8082:8080` is reachable from the Internet even if Rampart would otherwise block it. Bind published ports to 127.0.0.1 when traffic is proxied through Apache.
+:::
 
 To list active containers, run `docker container list`. To stop a container, run `docker stop CONTAINER-ID`. Adding `--rm` to the task creates a [volatile container](https://docs.docker.com/engine/reference/run/#clean-up---rm), which will remove created data on exit.
 
@@ -130,7 +112,7 @@ This task may be added to boot on startup using the `@reboot` token in crond:
 ```bash
 crontab -e
 # Next add the following line
-@reboot docker run -d  -p 8082:8080 --name zeppelin apache/zeppelin:0.9.0 
+@reboot docker run -d -p 127.0.0.1:8082:8080 --name zeppelin apache/zeppelin:0.9.0
 ```
 
 ## Container management
@@ -143,7 +125,7 @@ First create the persistent volume store, then run it.
 
 ```bash
 docker volume create portainer_data
-docker run -d -p 8000:8000 -p 9000:9000 --name=portainer --restart=always -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data portainer/portainer
+docker run -d -p 127.0.0.1:9000:9000 --name=portainer --restart=always -v /var/run/docker.sock:/var/run/docker.sock -v portainer_data:/data portainer/portainer-ce
 ```
 
 Lastly, connect it using Apache to the backend container.
@@ -166,21 +148,14 @@ RewriteRule ^(.*)$ http://localhost:9000/$1 [L,QSA,P]
 
 That's all there is!
 
-## Adding docker-compose
+## Docker Compose
 
-`docker-compose` is a [tool](https://docs.docker.com/compose/) for defining and running multi-container Docker applications. It requires Python 3.6+, which can be installed on a per-site basis.
+Compose v2 is provided by `docker-compose-plugin`, installed and replicated above, and invoked as `docker compose`. The standalone Python `docker-compose` (v1) is end-of-life and should not be installed via pip.
 
 ```bash
 su apiscp.com
-# Compile Python 3.6.5
-pyenv install 3.6.5
-# Set Python 3.6.5 globally for this account
-pyenv global 3.6.5
-# Install docker-compose
-pip install docker-compose
-# Confirm it's installed
-docker-compose  -v
-# Reports: "docker-compose version 1.28.2, build unknown"
+docker compose version
+# Reports: "Docker Compose version v2.x.y"
 ```
 
 ## Security

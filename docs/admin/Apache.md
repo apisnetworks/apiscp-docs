@@ -1,13 +1,13 @@
 # Apache
 
-[Apache](https://httpd.apache.org) is an established web server that provides a variety of related tasks to serving pages for a web site including SSL termination, request rate-limiting, proxying, forwarding, document root resolving, and redirection. ApisCP uses Event MPM, a threaded, event-driven processing module that reduces overhead and puts performance on par with NGINX in most workloads. NGINX is slightly faster by 1-2 ms from separate testing, but represents less than 1% of typical processing overhead.
+[Apache](https://httpd.apache.org) is an established web server that provides a variety of related tasks to serving pages for a web site including SSL termination, request rate-limiting, proxying, forwarding, document root resolving, and redirection. ApisCP uses Apache 2.4 with Event MPM, a threaded, event-driven processing module that reduces overhead and puts performance on par with NGINX in most workloads. NGINX is slightly faster by 1-2 ms from separate testing, but represents less than 1% of typical processing overhead. HTTP/2 (`Protocols h2 h2c http/1.1`) is enabled by default; Brotli compression is available through the `apache.brotli` [Scope](#scopes).
 
 ## Configuration
 
 A variety of locations exist under */etc/httpd*. Some locations may be freely altered. The table summarizes locations within /etc/httpd, whether they may be modified, and intention. 
 
 :::tip
-After making changes run `htrebuild` to rebuild and test configuration. Apache will restart once the configuration is validated.
+After making changes run `htrebuild` to rebuild and test configuration. Apache will reload once the configuration is validated. `htrebuild` is a shell alias for `/etc/systemd/user/httpd.init buildconfig && /etc/systemd/user/httpd.init reload`.
 :::
 
 | Modifiable? | File                           | Purpose                                                      |
@@ -15,15 +15,18 @@ After making changes run `htrebuild` to rebuild and test configuration. Apache w
 | No          | conf/httpd.conf                | Standardized system configuration.                           |
 | Yes         | conf.d/                        | Addin modules. See separate table below for additional information. |
 | Yes         | conf/httpd-custom.conf         | User overrides. See special remarks below for specific stanzas set by Bootstrapper. |
-| No          | conf/apnscp-httpd-rewrite.conf | Inheritable base rules applied to webmail redirections, addon domains, and subdomains. |
+| No          | conf/httpd-apnscp-rewrite-map.conf | Inheritable base rules applied to HTTP/1.0 blocks, ACME challenges, HSTS, webmail redirections, addon domains, and subdomains. |
+| No          | conf/apnscp-amendments.conf    | Module loader managed by Bootstrapper (e.g. mod_security). Overwritten on platform updates. |
 | Maybe       | siteXX/                        | Per-module configurations. If a module name exists now, do not touch. If a file name does not exist now, it may exist in the future. |
 | Yes         | siteXX/custom                  | A reserved location for per-site overrides. This will never be overwritten. |
 | Yes         | siteXX/custom.raw              | A reserved location for per-site overrides. This will never be overwritten. Does not substitute fst/ with shadow/. |
 | Maybe       | siteXX.ssl/                    | Similar to siteXX/. Only applies when site is served over SSL. |
 | Yes         | siteXX.ssl/custom              | Similar to siteXX/custom. Only applies when site is served over SSL. |
-| No          | conf/virtual-*                 | Monolithic files compiled down by `htrebuild` command. Used by Apache to improve recovery time. |
-| No          | conf/virtual-*.bad             | If a failed rebuild occurs, the offending file is saved to this location. |
-| No          | conf.d/mod_security.conf       | mod_security configuration distributed as part of ApisCP distribution. |
+| No          | conf/virtual-httpd-built       | Monolithic file compiled down by `htrebuild` command. Used by Apache to improve recovery time. |
+| No          | conf/virtual-httpd-built.bad   | If a failed rebuild occurs, the offending file is saved to this location and the previous build restored. |
+| No          | conf.d/mod_security.conf       | mod_security configuration distributed as part of ApisCP distribution. Place extra rules in /etc/httpd/modsecurity.d/*.conf. See [ModSecurity.md](ModSecurity.md). |
+| No          | conf.d/shield.curves           | mod_shield reference thresholds, overwritten on package update. See [Shield.md](Shield.md). |
+| Yes         | conf.d/shield.conf             | mod_shield configuration, managed by `apache.shield*` Scopes. |
 
 ::: tip Shadow-layer substitutions
 ApisCP will replace all occurrences of `fst/` with the direct [data layer](Filesystem.md) `shadow/` when including drop-in configuration under siteXX during `htrebuild`. Suffix a file with `.raw` to prevent this substitution if for example matching a path verbatim as with `<Directory /home/virtual/siteXX/fst/var/www/html>`.
@@ -38,11 +41,32 @@ ApisCP will replace all occurrences of `fst/` with the direct [data layer](Files
 cpcmd scope:list 'apache:*'
 ```
 
+| Scope | Default | Purpose |
+| ----- | ------- | ------- |
+| apache.block10 | true | Reject HTTP/1.0 requests, see [HTTP/1.0](#http-1-0) |
+| apache.brotli | false | Enable Brotli output compression |
+| apache.buffered-logs | true | Buffer access logs in memory |
+| apache.cache | (none) | Upstream cache: memory, disk, memory+disk, or false |
+| apache.cachetype | explicit | Cache opt-in (explicit) or opt-out (implicit) |
+| apache.dav | false | Enable WebDAV via HTTP |
+| apache.insecure-ssl | false | Re-enable legacy TLS v1.0 and v1.1 |
+| apache.mutex | posixsem | Mutex mechanism: posixsem, pthread, sysvsem (see [AH03490](#ah03490-scoreboard-is-full-not-at-maxrequestworkers-increase-serverlimit)) |
+| apache.php-version | | Alias of php.version, see [PHP-FPM.md](PHP-FPM.md) |
+| apache.php-multi | | Alias of php.multi, see [PHP-FPM.md](PHP-FPM.md#native-builds) |
+| apache.ports | [80, 443] | Non-SSL and SSL ports |
+| apache.shield, apache.shield-* | | mod_shield brute-force protection, see [Shield.md](Shield.md) |
+| apache.strict-directives | true | Unknown .htaccess directives are fatal |
+| apache.system-directive | | Set an arbitrary `-DNAME` define in /etc/sysconfig/httpd |
+
+::: tip
+`apache.mutex` writes a `Mutex` directive to `httpd-custom.conf` and reports `posixsem` when none is set there, but `httpd.conf` has shipped with `Mutex pthread default` since 2022. Check both files to determine the active mechanism.
+:::
+
 We'll cover a few below.
 
 ### Tolerating invalid configuration
 
-Invalid configuration may occur when transitioning between Apache platforms with different modules. Default behavior is to fail, returning a 550 Internal Server Error. This behavior can be changed using `apache.strict-mode`. 
+Invalid configuration may occur when transitioning between Apache platforms with different modules. Default behavior is to fail, returning a 500 Internal Server Error. This behavior can be changed using `apache.strict-directives`, which toggles the `STRICT` define. When disabled, `Nonfatal=All` is appended to `AllowOverride` for site document roots. 
 
 ::: warning
 Strict mode does not change behavior of invalid directives inside `/etc/httpd`, only in `.htaccess` files. An invalid directive in `httpd.conf` or `siteXX/` will cause any reload requests to fail as well as prevent Apache from starting up.
@@ -50,7 +74,7 @@ Strict mode does not change behavior of invalid directives inside `/etc/httpd`, 
 
 ```bash
 # Allow invalid directives to exist in .htaccess
-cpcmd scope:set apache.strict-mode false
+cpcmd scope:set apache.strict-directives false
 ```
 
 ### Changing ports
@@ -62,6 +86,16 @@ A Scope is provided to facilitate changing the ports SSL and non-SSL communicati
 cpcmd scope:set apache.ports '[81,false]'
 # Update configuration on all accounts
 EditDomain --reconfig --all
+```
+
+Ports must be free on all namebased IP addresses. `Listen` directives in `httpd-custom.conf` are rewritten (a copy is saved as `httpd-custom.conf.save`), ApisCP restarts to pick up *[httpd]* => *nossl_port*/*ssl_port*, and the change is reverted if Apache fails its self-test.
+
+### HSTS
+
+[HTTP Strict Transport Security](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security) headers are sent on HTTPS responses per hostname. Users may change preferences under **Account** > **Settings** > **SSL**. The server default is set via *[httpd]* => *hsts_mode* [Tuneable](Tuneables.md): `disabled` (default), `enabled`, `subdomains`, or `preload`.
+
+```bash
+cpcmd scope:set cp.config httpd hsts_mode enabled
 ```
 
 ### Setting upstream cache
@@ -112,7 +146,7 @@ GET / HTTP/1.1
 Host: google.com
 ```
 
-Denying HTTP/1.0 requests provided added protection against low-hanging fruit. 
+Denying HTTP/1.0 requests provided added protection against low-hanging fruit. Blocked requests receive a `400 Bad Request` response. User agents beginning with `Jetpack` or `PayPal IPN` are always exempt.
 
 #### Disabling HTTP/1.0 blocks
 
@@ -126,7 +160,7 @@ Alternatively HTTP/1.0 blocks may be removed server-wide via `cpcmd scope:set ap
 
 ### Request throttling
 
-mod_evasive monitors requests per IP address over a window. Requests beyond the threshold emit a log entry to Rampart, which bans the IP address. Specifics, including customizing, is discussed in [Evasive.md](Evasive.md).
+mod_shield scores requests per IP address over a window, factoring in response time and HTTP status. Requests beyond the threshold emit a log entry to Rampart, which bans the IP address. Specifics, including customizing, is discussed in [Shield.md](Shield.md). mod_shield replaces mod_evasive.
 
 ### Slowloris mitigation
 
@@ -138,7 +172,7 @@ Limits may be overriden on a per-site basis by setting `RequestReadTimeout` in *
 
 ### Resource monopolization
 
-cgroups are an optional service to enforce [resource limits](Resource%20enforcement.md). Limits may be imposed by setting **cgroup**,**enabled**=1. CPU, memory, PID, and IO limits are tracked. Resource limits provide a secondary effect by stymying DDoS attacks that may fall under the threshold of [mod_evasive](Evasive.md). For example, consider a distributed attack of over 10,000 machines each sending 2 requests per second - 20,000 requests per second will quickly swamp a server without necessarily triggering Evasive limits.
+cgroups are an optional service to enforce [resource limits](Resource%20enforcement.md). Limits may be imposed by setting **cgroup**,**enabled**=1. CPU, memory, PID, and IO limits are tracked. Resource limits provide a secondary effect by stymying DDoS attacks that may fall under the threshold of [mod_shield](Shield.md). For example, consider a distributed attack of over 10,000 machines each sending 2 requests per second - 20,000 requests per second will quickly swamp a server without necessarily triggering Shield limits.
 
 Resource enforcement, when applied, prevent a site from creating excessive PHP-FPM workers to cope with swells or monopolizing CPU time slices thus making the server more egalitarian and sometimes too, allowing other reactive protection to act.
 
@@ -161,7 +195,12 @@ Internally, `FollowSymLinks` is aliased to `SymLinksIfOwnerMatch` through a [pat
 
 Server-side includes were a feature in the early web to allow static HTML pages to include other static resources in a crude form of templating. Languages like PHP, Node, Python, Ruby can template much more efficiently and thus there is little need for server-side includes ("SSI") in mod_includes. mod_includes permits a very ugly deflection attack on protected assets if the attacker knows the file name (for example, "wp-config.php"). This attack is discussed in detail in [SECURITY.md](../SECURITY.md). 
 
-In general there is little benefit from enabling mod_includes other than supporting old, insecure web sites.
+In general there is little benefit from enabling mod_includes other than supporting old, insecure web sites. Should it be required, `httpd.conf` loads mod_include when the `SSI` define is present:
+
+```bash
+# Adds -DSSI to /etc/sysconfig/httpd, then stops and starts Apache
+cpcmd scope:set apache.system-directive SSI true
+```
 
 ## App compatibility
 
@@ -169,7 +208,7 @@ In general there is little benefit from enabling mod_includes other than support
 
 An abbreviated list of index names are checked when a location is accessed without specifying a filename. For example,
 
-Accessing https://example.com queries all `DirectoryIndex` files within the document root for example.com returning the first found file in the set index.html, index.php, index.cgi. If other index names are desired, such as *index.htm*, add to `httpd-custom.conf`:
+Accessing https://example.com queries all `DirectoryIndex` files within the document root for example.com returning the first found file in the set index.html, index.php, index.fcgi. If other index names are desired, such as *index.htm*, add to `httpd-custom.conf`:
 
 `DirectoryIndex index.htm` - this will append to the list of directory indexes. Before returning a 403 Forbidden error (or listing directory contents), all filenames are tried. 
 
@@ -178,7 +217,7 @@ Setting `DirectoryIndex index.htm` will set the order in a `.htaccess` file but 
 
 > Note: Multiple DirectoryIndex directives within the same context will add to the list of resources to look for rather than replace:
 
-If the default order of `index.html index.php index.cgi` is to be changed, perhaps placing index.php in front (*this order is determined for historical reasons*), then the index list must first be disabled, then set in `httpd-custom.conf`:
+If the default order of `index.html index.php index.fcgi` is to be changed, perhaps placing index.php in front (*this order is determined for historical reasons*), then the index list must first be disabled, then set in `httpd-custom.conf`:
 
 ```
 DirectoryIndex disabled
@@ -193,7 +232,7 @@ Run `htrebuild` after making changes.
 
 ### Proxying content
 
-Apache's `ProxyPass` directive sends requests to a standalone service, e.g. a PowerDNS API service or even Node web service. Placing a service behind a proxy protects it from direct, outside access through [firewalld](../FIREWALL.md) and confers benefits of typical website protection in ApisCP: end-to-end SSL encryption, brute-force protection by [mod_evasive](https://github.com/apisnetworks/mod_evasive), request logging, and connection/resource limiting. 
+Apache's `ProxyPass` directive sends requests to a standalone service, e.g. a PowerDNS API service or even Node web service. Placing a service behind a proxy protects it from direct, outside access through [firewalld](../FIREWALL.md) and confers benefits of typical website protection in ApisCP: end-to-end SSL encryption, brute-force protection by [mod_shield](Shield.md), request logging, and connection/resource limiting. 
 
 Two alternatives exist for proxying content, either as a standalone site or a location in an existing site.
 
@@ -248,7 +287,7 @@ Overrides are disabled below typical document root locations, siteXX/fst/home/us
 
 Failure to enable `SymLinksIfOwnerMatch` opens a system to attack. Details of the attacks are covered in [SECURITY.md](../SECURITY.md). This behavior is mandatory, but ameliorated greatly by SSD and NVMe-backed storage.
 
-A posixsem mutex is used to serialize accept() requests. This has been determined to result in the fewest zombie/deadlock processes in the event of a service disruption.  
+A pthread mutex is used to serialize accept() requests. When a thread holding a posixsem mutex segfaults, semaphore ownership is never recovered, resulting in a hang; robust pthread mutexes pass ownership to the next waiter instead. This results in the fewest zombie/deadlock processes in the event of a service disruption.  
 
 Log buffering is enabled to reduce the amount of I/O requests. [Buffered logs](http://httpd.apache.org/docs/current/mod/mod_log_config.html#bufferedlogs) will enqueue full records up to the in-memory limit, 4 KB. If a record exceeds the buffer length, the buffer is flushed prior to recording the new entry. Buffering may be disabled using the `apache.buffered-logs` [Scope](Scopes.md).
 
@@ -259,6 +298,8 @@ mod_systemd is used to report periodic health updates to its [internal data coll
 ## Tuning
 
 In Event MPM, a single child process can handle multiple requests concurrently. By default, a very conservative number of threads (20) is created per process. At most a child process can handle 20 concurrent connections. Active requests beyond this threshold spawn a new child process.
+
+Defaults in `httpd.conf` are `ServerLimit 10`, `StartServers 1`, `ThreadsPerChild 20`, `MaxRequestWorkers 200`, and `AsyncRequestWorkerFactor 3`. `MaxConnectionsPerChild` is 1024 when mod_php is loaded, otherwise 10240. Override any of these in `httpd-custom.conf`.
 
 ![Summarizing parameter relationship](./images/http-server-client-relationship.svg)
 
@@ -279,7 +320,7 @@ ThreadsPerChild 100
 ThreadStackSize 2097152
 ```
 
-Tuning threads will reduce memory overhead a variable amount, but a good rule of thumb is each "VirtualHost" container is 256 KB. A site that has an SSL and non-SSL version thus would require 512 KB to operate in each Apache process. 5 Apache processes at 20 **ThreadsPerChild** with a 100 connection **ServerLimit**. 
+Tuning threads will reduce memory overhead a variable amount, but a good rule of thumb is each "VirtualHost" container is 256 KB. A site that has an SSL and non-SSL version thus would require 512 KB to operate in each Apache process. For example, 100 concurrent connections at 20 **ThreadsPerChild** requires 5 Apache processes, each carrying a full copy of all VirtualHost containers. 
 
 Increasing **ThreadsPerChild**, which decreases **ServerLimit** decreases the memory burden, but at the potential risk of segmentation faults.
 
@@ -324,18 +365,18 @@ htrebuild
 ```
 
 :::details
-`site12` is renamed to `priority-site12` thus ensuring it comes `site10`. A symbolic link is created to `site12` to allow future panel edits to update the configuration now in `priority-site12`.  `htrebuild` will skip any symbolic links in `/etc/httpd/conf/virtual-built` as well. Deletion will delete both the regular file and symbolic link if encountered.
+`site12` is renamed to `priority-site12` thus ensuring it comes `site10`. A symbolic link is created to `site12` to allow future panel edits to update the configuration now in `priority-site12`.  `htrebuild` will skip any symbolic links in `/etc/httpd/conf/virtual` when compiling `/etc/httpd/conf/virtual-httpd-built`. Deletion will delete both the regular file and symbolic link if encountered.
 :::
 
 ### AH03490: scoreboard is full, not at MaxRequestWorkers.Increase ServerLimit.
 
-Apache uses a mutex to serialize requests when polling with `select()` (there are intractable scalability problems with `select()` vs `epoll()`/`kqueue()` beyond the scope of this document). `posixsem` is used by default, which has the highest throughput, ~15% more than the next best option: `pthread`. Likewise `pthread` is approximately 12% faster than `sysvsem`. Depending upon architecture, `posixsem` may cause spurious lockups evidenced in `/var/log/httpd/error_log`. If this is the case, then change the mutex model to `pthread` or `sysvsem` by using the `apache.mutex` [Scope](Scopes.md):
+Apache uses a mutex to serialize requests when polling with `select()` (there are intractable scalability problems with `select()` vs `epoll()`/`kqueue()` beyond the scope of this document). `posixsem` has the highest throughput, ~15% more than the next best option: `pthread`. Likewise `pthread` is approximately 12% faster than `sysvsem`. `posixsem` may cause spurious lockups evidenced in `/var/log/httpd/error_log`, which is why `pthread` is the default in current `httpd.conf` releases. Older installations that still use `posixsem` should change the mutex model to `pthread` or `sysvsem` by using the `apache.mutex` [Scope](Scopes.md):
 
 ```
 cpcmd scope:set apache.mutex pthread
 ```
 
-Apache will automatically reload after 2 minutes.
+Apache will automatically reload after the *[httpd]* => *reload_delay* window (2 minutes).
 
 ### BDB0004 fop_read_meta: /etc/httpd/conf/http10: unexpected file type of format
 

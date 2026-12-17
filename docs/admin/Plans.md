@@ -1,30 +1,37 @@
 ---
 title: Site and Plan management
 ---
-Plans are service presets that may be assigned to an account. ApisCP contains a default present named "basic" that is a good fit for non-power users to balance resource consumption and accessibility.
+Plans are service presets that may be assigned to an account. ApisCP contains a default preset named "basic" that is a good fit for non-power users to balance resource consumption and accessibility.
 
 # Management helpers
 
-A variety of helpers exist to add, delete, modify, suspend, activate, import, and export a domain. These helpers have corresponding API commands in the [admin](https://api.apiscp.com/class-Admin_Module.html) module paired with each topic. *$flags* denote any feature, besides *-c service,param=value*, passed to the helper. Example of such flags are:
+A variety of helpers exist to add, delete, modify, suspend, activate, and import a domain. These helpers have corresponding API commands in the [admin](https://api.apiscp.com/class-Admin_Module.html) module paired with each topic. *$flags* denote any feature, besides *-c service,param=value*, passed to the helper. Example of such flags are:
 
 | Flag               | Scope             | Usage                                                        |
 | ------------------ | ----------------- | ------------------------------------------------------------ |
 | -c                 | edit, add, import | Override default service values                              |
+| -p, --plan=*name*  | add, edit         | Apply named plan                                             |
 | --reset            | edit              | Resets site to plan defaults                                 |
-| --dry-run          | edit, delete      | Shows actions without performing                             |
+| -n, --dry-run      | edit, delete      | Shows actions without performing                             |
 | --backup           | edit              | Backup metadata prior to editing                             |
 | --reason           | suspend           | Specify suspension reason                                    |
-| --force            | delete, edit      | Delete a domain in a partially edited state. Bypass good judgment. |
+| --template=*name*  | suspend           | Use suspension template *name*                               |
+| -f, --force        | add, delete, edit | Delete a domain in a partially edited state. Bypass good judgment. |
 | --since=*timespec* | delete            | Delete domains suspended since *timespec* ("now", "last month", unix timestamp) |
-| --filter           | delete            | Delete domains matching (regex) suspension reason            |
+| --match=*regex*    | delete            | Delete domains matching (regex) suspension reason            |
 | --reconfig         | edit              | Reconfigure all services implementing ServiceReconfiguration |
-| --all              | edit              | Target all domains                                           |
-| --help             | all               | Show help                                                    |
-| --output=type      | all               | Set the output format. Values are "json" or unset            |
+| -a, --all          | edit              | Target all domains                                           |
+| --notify           | add               | Send welcome email to account owner                          |
+| --bootstrap        | add               | Issue Let's Encrypt certificate on creation                  |
+| -h, --help         | all               | Show help, including all service parameters                  |
+| -V, --version      | all               | Show platform version                                        |
+| -o, --output=*type*| all               | Set the output format. Values are "json" or "print"          |
+| --fd=*descriptor*  | all               | Write output to file descriptor                              |
+| -x, --debug        | all               | Run under phpdbg, see [DEBUGGING.md](../DEBUGGING.md#phpdbg) |
 
 These flags may be passed to the API whenever *$flags* is an accepted parameter. Flags simply present are passed as '[name:true]' whereas flags that accept values are passed as '[name:value]'.
 
-As an example, `EditDomain -c cgroup,enabled=0 --all` disables cgroup resource enforcement on all sites.
+As an example, `EditDomain -c cgroup,enabled=0 --all` disables cgroup resource enforcement on all sites. `-c` accepts either a comma or period between service and parameter (`-c cgroup.enabled=0`). All flags must precede the site specifier.
 
 ## AddDomain
 
@@ -37,7 +44,7 @@ AddDomain -c siteinfo,domain=mydomain.com -c siteinfo,admin_user=myadmin
 ```
 
 ::: details
-Creates a new domain named *mydomain.com* with an administrative user *myadmin*. The email address defaults to [blackhole@apiscp.com](mailto:blackhole@apiscp.com) and password is randomly generated.
+Creates a new domain named *mydomain.com* with an administrative user *myadmin*. The email address defaults to *blackhole@apnscp.com* and password is randomly generated.
 :::
 
 Let's alter this and set an email address, which is used to contact the account owner whenever a Web App is updated or when the password is changed. Let's also prompt for a password. But first let's delete *mydomain.com* because domains must be unique per server.
@@ -74,7 +81,7 @@ AddDomain -c siteinfo,domain=securedomain.com -c siteinfo,admin_user=secureuser 
 `EditDomain` is a helper to change account state without removing it. You can toggle services and make changes in-place in a non-destructive manner. From the above example, it's easier to change the email address without destroying the account.
 
 ```bash
-EditDomain -c siteinfo,email=hello@apisnetworks.com -D mydomain.com
+EditDomain -c siteinfo,email=hello@apisnetworks.com mydomain.com
 ```
 
 ### Rename domain
@@ -94,7 +101,7 @@ EditDomain -c auth,tpasswd=newpasswd site12
 ```
 
 ::: details
-A new password is set in plain-text, "newpasswd". The third password alternative is cpasswd, which is a [crypt()](http://man7.org/linux/man-pages/man3/crypt.3.html)'d password. An optimal crypted password may be generated with [auth_crypt](https://api.apiscp.com/class-Auth_Module.html#_crypt). Alternatively, `cpcmd auth_crypt newpasswd` may be used to create the crypted password or To note, EditDomain accepts either the primary domain of an account, an aliased domain of an account (addon domain), or the site identifier. Aliases are discussed next.
+A new password is set in plain-text, "newpasswd". The third password alternative is cpasswd, which is a [crypt()](http://man7.org/linux/man-pages/man3/crypt.3.html)'d password. An optimal crypted password may be generated with [auth_crypt](https://api.apiscp.com/class-Auth_Module.html#_crypt). Alternatively, `cpcmd auth_crypt newpasswd` may be used to create the crypted password. To note, EditDomain accepts either the primary domain of an account, an aliased domain of an account (addon domain), or the site identifier. Aliases are discussed next.
 :::
 
 ### Aliases
@@ -164,7 +171,6 @@ Plans are covered later in this section. Note the behavior when changing plans i
 ### Flags
 
 **--plan|-p=name**: apply named plan to account. Same as setting -c siteinfo,plan=NAME.  
-**--force**: hook failure does not constitute addition failure.  
 **--reset**: reset service parameters. Context-specific, see above note on reset!  
 **--dry-run**: show proposed changes without applying them.  
 **--backup**: create a backup of the metadata prior to editing. This metadata is stored in siteXX/info/backup. Each successive run overwrites this data.  
@@ -172,7 +178,11 @@ Plans are covered later in this section. Note the behavior when changing plans i
 
 #### Listing services
 
-`AddDomain -h` will list all available services. These services map to resources/templates/plans/.skeleton/, which infer support data from lib/Opcenter/Service/Validators/*Service Name*/*Service Var*/.php.
+`AddDomain -h` will list all available services with defaults, accepted ranges, and descriptions. These services map to resources/templates/plans/.skeleton/, which infer support data from lib/Opcenter/Service/Validators/*Service Name*/*Service Var*.php. A value marked with "\*" accepts `DEFAULT` to reset it to the server default.
+
+::: tip
+Renamed service parameters are forwarded to their replacement. For example, *apache*,*jail* is now *php*,*enabled* and *apache*,*webuser* is now *php*,*user*. Run `./artisan opcenter:plan --update` to rewrite renamed parameters in custom plans.
+:::
 
 ### API access
 
@@ -273,7 +283,7 @@ When a billing invoice is specified any site that possesses this identifier eith
 
 If a suspension reason is provided, the customer, upon login to panel UI will be shown this reason. Reason may be adjusted by setting *[auth]* => *show_suspension_reason* to false (see [Tuneables.md](Tuneables.md)).
 
-Likewise if a suspension reason is given, `DeleteDomain` accepts `--match=word` to match a regular expression in the suspension reason. See [DeleteDomain](#DeleteDomain) for more information.
+Likewise if a suspension reason is given, `DeleteDomain` accepts `--match=word` to match a regular expression in the suspension reason. See [DeleteDomain](#deletedomain) for more information.
 
 ### API access
 
@@ -314,16 +324,16 @@ A plan may copy another plan's definitions by specifying `--base OLDPLAN`. For e
 ./artisan opcenter:plan --new nossh --base custom
 ```
 
-Plans may be created thinly in which services from the **default plan** are inherited unless explicitly named. This allows simplification such as the following "ssh" service definition which disables just SSH access, inheriting all other plan defaults.
+Plans may be created thinly in which services from the **base plan** (resources/templates/plans/.skeleton) are inherited unless explicitly named. "basic" is a symlink to this base plan. This allows simplification such as the following "ssh" service definition which disables just SSH access, inheriting all other plan defaults.
 
-Consider the service "nossh", which has 1 file in resources/templates/plans/nossh named ssh with the following line:
+Consider the plan "nossh", which has 1 file in resources/templates/plans/nossh named ssh with the following line:
 
 ```ini
 [DEFAULT]
 enabled = 0
 ```
 
-This is a valid plan definition and will inherit all other plan values from the default plan.
+This is a valid plan definition and will inherit all other plan values from the base plan.
 
 Additionally, the familiar `-c` flag may be used to feed individual overrides to a plan,
 
@@ -345,7 +355,13 @@ The following commands imply `./artisan opcenter:plan` is used.
 
 `PLAN --verify`: run internal verification against PLAN ensuring it can publish an account.
 
-`--list`: list all plans.
+`--list`: list all plans. The default plan is marked with "\*".
+
+`--update`: rewrite renamed service parameters in PLAN, or all plans if PLAN is omitted.
+
+::: warning
+An account assigned a plan that no longer exists is reset to the default plan on its next edit.
+:::
 
 ## Assigning plans
 
@@ -362,21 +378,21 @@ done
 
 A plan applied to an account does not reset any service values changed beyond the plan base. For example, if ssh,enabled=1 were the setting on an account and SSH were deactivated by setting ssh,enabled=0 outside the plan settings, then changing to a new plan in which ssh,enabled=1 exists *would not* apply to the site.
 
-This behavior may be altered by supplying `--reset` to EditDomain. See [EditDomain](#EditDomain) above for more information.
+This behavior may be altered by supplying `--reset` to EditDomain. See [EditDomain](#editdomain) above for more information.
 
 ## Editing plans
 
-`--edit` allows one-off edits for plans from the command-line. If `--config` is used, then the plans are edited directly. If omitted and no `--service` is specified, then all services are edited using the provided editor (`$EDITOR` environment variable).
+`--edit` allows one-off edits for plans from the command-line. If `--config` is used, then the plans are edited directly. If omitted, all services, or only the service named by `--service`, are edited using the provided editor (`$EDITOR` environment variable).
 
 ```bash
 # Disable separate PHP-FPM users for plan named "simple" using composite
-./artisan opcenter:plan --edit --config apache,webuser=None simple
+./artisan opcenter:plan --edit --config php,user=None simple
 # Increase storage for plan "storage" using --service syntax
 # Verify plan correctness afterward
 ./artisan opcenter:plan --edit --service diskquota --config quota=1 --config units=T --verify storage
-# Hand-edit ssh service for plan "interactive" using nano
+# Hand-edit ssh service for plan "interactive" using $EDITOR (default: nano)
 # note --verify does not work in editor mode
-./artisan opcenter:plan --edit --service ssh
+./artisan opcenter:plan --edit --service ssh interactive
 ```
 
 ## Complex plan usage

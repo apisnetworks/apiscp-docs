@@ -39,6 +39,19 @@ Data types are preserved when decoded internally.
 
 Keyring values are not intended to be decoded through API. Keys may be decoded internally using `Opcenter\Crypto\Keyring::decode()`.
 
+### Managing entries
+
+```bash
+# List all keyring entries in config/auth.yaml
+cpcmd keyring:dump
+# Check whether an entry exists
+cpcmd keyring:exists dns.hetzner
+# Remove an entry
+cpcmd keyring:forget dns.hetzner
+```
+
+Entries are dot-delimited paths within `config/auth.yaml`; the `keyring:` prefix is optional in each command.
+
 
 ### Transferring keyrings
 
@@ -72,16 +85,30 @@ Changing a server secret will invalidate all saved passwords as well as invalida
 See "[Restricting Authorization](../SECURITY.md#totp)" in SECURITY.md.
 
 
+## Session lifetime
+
+Panel sessions are bounded by two **[session]** settings in [config.ini](Tuneables.md). Both accept a time interval, e.g. "15 minutes" or "1 year".
+
+| Name | Default | Description |
+| ---- | ------- | ----------- |
+| ttl | 15 minutes | Idle time before automatic logout. |
+| max_lifetime | 1 year | Absolute lifetime measured from login, regardless of activity. |
+
+```bash
+# Force all sessions to reauthenticate daily
+cpcmd scope:set cp.config session max_lifetime "1 day"
+```
+
 ## Session multipath
 
 **New in 3.2.46**
 
-Multiple concurrent sessions is supported when **[frontend]** => **multipath_length** is set to a value greater than 0. This represents the first *n* characters of the active session. All active requests will be prefixed with an "id_XXXX" marker; likewise cookies will be set within this path. [RFC 6265 § 5.4](https://datatracker.ietf.org/doc/html/rfc6265#section-5.4) provides a strong recommendation that these path marker cookies will take precedence over root-level cookies. 
+Multiple concurrent sessions is supported when **[frontend]** => **multipath_length** is set to a value greater than 0. This represents the first *n* characters of the active session. Multipath is enabled by default with a length of 4; set the value to 0 to disable. All active requests will be prefixed with an "id_XXXX" marker; likewise cookies will be set within this path. [RFC 6265 § 5.4](https://datatracker.ietf.org/doc/html/rfc6265#section-5.4) provides a strong recommendation that these path marker cookies will take precedence over root-level cookies. 
 
-The feature may be enabled by specifying a multipath length greater than 0:
+The length may be changed or the feature disabled:
 
 ```bash
-cpcmd scope:set cp.config frontend multipath_length 4
+cpcmd scope:set cp.config frontend multipath_length 0
 ```
 
 Sessions are uniformly distributed over a 62^32 space that provides adequate protection against brute-force attempts. In event of a collision, the most recent session would overwrite the prior. Longer multipaths have a greater tendency to occlude the location bar. [Birthday attack](https://en.wikipedia.org/wiki/Birthday_attack) formula can be used to approximate the likelihood of a collision.  An approximation of a 50% collision for a length *n* is calculated as:
@@ -89,3 +116,19 @@ Sessions are uniformly distributed over a 62^32 space that provides adequate pro
 ![multipath collision probability](./images/multipath-collision.png)
 
 *Or roughly: 4800 separate browser tab-sessions for a 50/50 chance of another tab getting logged out when n=4...*
+
+## Userland CLI access
+
+Site users with shell access may run `cpcmd` from within their account. Requests pass over `/.socket/panel.sock` to the ApisCP backend, which identifies the caller from the socket peer credentials rather than a password. A request is accepted only when:
+
+- **[apnscpd]** => *user_api* is enabled (default true)
+- the account is active
+- the user is enrolled in the "cli" PAM service. Like panel ("cp") access, enrollment is per user.
+
+```bash
+cpcmd -d domain.com auth:permit-user someuser cli
+cpcmd -d domain.com auth:user-permitted someuser cli
+cpcmd -d domain.com auth:deny-user someuser cli
+```
+
+New users that are granted SSH may be enrolled at creation by including `cli` in the options passed to `user:add`. **[apnscpd]** => *user_api_concurrency* (default 4) caps concurrent userland requests and *user_api_idle* (default 300) sets how many seconds the userland helper idles before exiting.

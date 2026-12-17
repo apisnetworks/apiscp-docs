@@ -14,6 +14,13 @@ The scope of this documentation is for developers to build custom integration mo
 
 A billing framework is provided to facilitate integration into third-party services. ApisCP tracks sites by its "billing invoice", a service value within the billing class named "invoice". Subordinate sites are parented to the same master account when its *billing*,*parent_invoice* service value matches the parent. 
 
+Invoice rules enforced by `lib/Opcenter/Service/Validators/Billing`:
+
+- If *billing*,*invoice* is omitted at creation, one is generated in the form `apnscp-XXXXXXXX`.
+- An invoice may not consist only of digits nor take the form `siteNN`.
+- *billing*,*parent_invoice* may not reference the site's own invoice, and dependency cycles are rejected. Hierarchies may nest: a subordinate may carry its own *billing*,*invoice* and parent further sites.
+- With *[reseller]* => *atomic_invoices* enabled (default), *billing*,*parent_invoice* must match a *billing*,*invoice* already present on the server. Create the parent first, and migrate it before or alongside its subordinates. Disabling this permits orphaned subordinates, which then bypass suspension of the parent.
+
 See [Plans](Plans.md) for additional information on invoice/parent_invoice relationships.
 
 ### Account groups
@@ -28,7 +35,7 @@ AddDomain -c siteinfo,domain=test-domain-child1.com -c siteinfo,admin_user=test-
 AddDomain -c siteinfo,domain=test-domain-child2.com -c siteinfo,admin_user=test-child-2 -c billing,parent_invoice=master-invoice-123
 ```
 
-Let's first use `admin:collect()` to gather all domains that match the parent.
+Let's first use `admin:collect()` to gather all domains that match the parent. Its signature is `admin:collect(?array $params = [], array $query = null, array $sites = [])`; when `$params` is empty, *siteinfo*,*email*, *siteinfo*,*admin_user*, *aliases*,*aliases*, *billing*,*invoice*, and *billing*,*parent_invoice* are returned.
 
 ```bash
 cpcmd admin:collect '[siteinfo.domain,diskquota.quota,ssh.enabled]' '[billing.parent_invoice:master-invoice-123]'
@@ -39,7 +46,7 @@ cpcmd admin:collect '[siteinfo.domain,diskquota.quota,ssh.enabled]' '[billing.pa
 # cpcmd admin:collect '[siteinfo.domain,diskquota.quota,ssh.enabled]' '[billing:[parent_invoice:master-invoice-123]]'
 ```
 
-Apply a transformation to boost storage quota to 5000 for all sites that have the billing invoice (or parent invoice) matching master-invoice-123. Use `admin:collect` to filter subordinate sites.
+Apply a transformation to boost storage quota to 5000 for all sites that have the billing invoice (or parent invoice) matching master-invoice-123. Account helpers (`EditDomain`, `SuspendDomain`, `ActivateDomain`, `DeleteDomain`) accept a domain, site, or invoice; an invoice expands to the site bearing it plus every descendant in its *parent_invoice* hierarchy. Use `admin:collect` to filter subordinate sites.
 
 ```bash
 EditDomain -c diskquota,quota=5000 master-invoice-123
@@ -141,6 +148,8 @@ DeleteDomain --dry-run --since=now master-invoice-123
 # INFO    : site159 (test-domain-child2.com; suspension date 2019-12-16) will be deleted
 ```
 
+With `--since` and no target, every suspended site on the server is considered. `--match` further filters by suspension reason; see [DeleteDomain](Plans.md#deletedomain).
+
 Configuring periodic clean-ups via `opcenter.account-cleanup` Scope is recommended.
 
 ```bash
@@ -152,7 +161,7 @@ cpcmd scope:set opcenter.account-cleanup '30 days'
 
 [PROGRAMMING.md](../PROGRAMMING.md) provides basic information on extending ApisCP's codebase. This section focuses on specific API calls for various scenarios.
 
-A full module index is available either via lib/modules/ or via [api.apiscp.com](https://api.apiscp.com/namespace-none.html). ApisCP includes a SOAP API to interact from afar; lib/Util/API.php is a stub SOAP client that provides excellent foundation. SOAP keys are created within **Dev** > **API Keys**. Error sensitivity can be ratcheted up by sending an "*Abort-On*" header that may facilitate development. By default only fatal()/exceptions generate an immediate abort.
+A full module index is available either via lib/modules/ or via [api.apiscp.com](https://api.apiscp.com/namespace-none.html). ApisCP includes a SOAP API to interact from afar; lib/Util/API.php is a stub SOAP client that provides excellent foundation. SOAP keys are created within **Dev** > **API Keys**. Error sensitivity can be ratcheted up by sending an "*Abort-On*" header that may facilitate development. By default only fatal()/exceptions generate an immediate abort. Accepted values, from least to most sensitive, are `fatal`, `error`, `warning` (or `warn`), `info`, `deprecated`, and `debug`.
 
 ```php
 $client = \Util_API::create_client(
@@ -169,7 +178,7 @@ $client = \Util_API::create_client(
 );
 ```
 
-A billing surrogate allows integration of billing metrics into the Dashboard. For example, the following module always reports the account is 1 year old.
+A billing surrogate allows integration of billing metrics into the Dashboard. Surrogates extend a module and are placed in `lib/modules/surrogates/<module>.php`, in this case `lib/modules/surrogates/billing.php`. Method signatures, including return types, must match the parent. For example, the following module always reports the account is 1 year old.
 
 ```php
 <?php declare(strict_types=1);
@@ -179,7 +188,7 @@ class Billing_Module_Surrogate extends Billing_Module {
  /**
   * @inheritDoc
   */
- public function get_customer_since()
+ public function get_customer_since(): int
  {
   return strtotime('last year');
  }
@@ -197,10 +206,12 @@ Some commands, such as `rampart:is-banned` may be invoked as either administrato
 
 #### Managing accounts
 
-`admin:edit-site(string $site, array $opts)` alters account metadata. Metadata is broken down into services and service parameters. `AddDomain --help` gives an overview of features. These map to concrete implementations in lib/Opcenter/Service/Validators.
+`admin:edit-site(string $site, array $opts = [], array $flags = [])` alters account metadata. Metadata is broken down into services and service parameters. `AddDomain --help` gives an overview of features. These map to concrete implementations in lib/Opcenter/Service/Validators.
 
 Specifying *siteinfo*,*plan* applies a preconfigured plan to the site. `admin:list-plans()` produces all plans available on the server, `admin:get-plan(string $name)` gets the plan information. A plan that doesn't override a feature explicitly inherits from the base plan in resources/templates/plans/.skeleton.
 
 ### Resellers
 
-There is no intention to provide reseller support directly into apnscp. This is the domain of billing software, which among many things should be responsible for allowing an admin to create accounts, suspend accounts, and edit accounts. By extension, this power can be granted to site administrators in a controlled environment that has a close association with billing.
+Native reseller support is experimental and disabled by default (*[reseller]* => *enabled* in [config.ini](Tuneables.md)). Reseller helpers (`AddReseller`, `EditReseller`, `SuspendReseller`, `ActivateReseller`, `DeleteReseller`) ship in `bin/` but remain a work in progress and are not intended for production use.
+
+Until then, reselling is the domain of billing software, which among many things should be responsible for allowing an admin to create accounts, suspend accounts, and edit accounts. Group a reseller's accounts under a single *billing*,*invoice* using *billing*,*parent_invoice* as described in [Account groups](#account-groups); grant control to the reseller through the billing platform rather than the panel.

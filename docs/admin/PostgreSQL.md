@@ -1,6 +1,29 @@
 # PostgreSQL
 
-PostgreSQL version is determined at installation time via `pgsql_version`. Changing minor versions on a production server is ill-advised, instead consider migrating to another ApisCP platform using the [migration tool](Migrations%20-%20server.md). Patch releases (11.3 => 11.4) are supported and deployed automatically without issue.
+PostgreSQL version is determined at installation time via `pgsql_version` (default: 16). The installed version is recorded in `/root/apnscp-vars-runtime.yml`. Changing major versions on a production server is ill-advised, instead consider migrating to another ApisCP platform using the [migration tool](Migrations%20-%20server.md). Minor releases (16.3 => 16.4) are supported and deployed automatically without issue.
+
+[TimescaleDB](https://www.timescale.com/) is installed alongside PostgreSQL. PostGIS may be enabled with the `pgsql.postgis-version` [Scope](Scopes.md).
+
+## Configuration
+
+`postgresql.conf` is managed by the *pgsql/install* Bootstrapper role. Use `pgsql_custom_config` to override directives (see [Customizing.md](Customizing.md#postgresql)).
+
+| Setting                        | Default            | Purpose                                                         |
+| ------------------------------ | ------------------ | --------------------------------------------------------------- |
+| `pgsql.connection-limit` Scope | 50                 | Server-wide `max_connections`                                   |
+| `pgsql.listening-ips` Scope    | 127.0.0.1, ::1     | Addresses PostgreSQL binds to; `*` when remote access is enabled |
+| `pgsql.remote-access` Scope    | `data_center_mode` | Permit remote connections                                       |
+| `pgsql.postgis-version` Scope  | false              | Install PostGIS                                                 |
+
+Per-database connections are limited by *[pgsql]* => *database_concurrency_limit*, which inherits *[database]* => *concurrency_limit* (20) when empty. Unlike MySQL, enforcement is per database rather than per user.
+
+### Extensions
+
+Site Administrators may add extensions listed in *[pgsql]* => *user_extensions* (default: *pg_trgm*, *hstore*, *pgcrypto*, *postgis*, *unaccent*):
+
+```bash
+cpcmd -d domain.com pgsql:add-extension mydb pg_trgm
+```
 
 ## Namespacing
 
@@ -47,7 +70,7 @@ In the above, PostgreSQL is disabled and all databases/grants removed from an ac
 
 ### Upgrading PostgreSQL
 
-It is not advised to upgrade PostgreSQL major versions, e.g. 11 -> 12. Instead, migrate the sites to another server using automated [server-to-server](Migrations - server.md) migrations. Upgrade-in-place requires exporting the database via `pg_dumpall` then importing following upgrade.
+It is not advised to upgrade PostgreSQL major versions, e.g. 11 -> 12. Instead, migrate the sites to another server using automated [server-to-server](Migrations%20-%20server.md) migrations. Upgrade-in-place requires exporting the database via `pg_dumpall` then importing following upgrade.
 
 PostgreSQL version may be chosen at install time using the ApisCP [Customizer](https://apiscp.com/#customizer).
 
@@ -56,13 +79,13 @@ PostgreSQL version may be chosen at install time using the ApisCP [Customizer](h
 
 Write-ahead logging ensures data integrity in PostgreSQL. Once written to the WAL, data may then be committed to database. WAL logs are automatically expired by PostgreSQL, but in the event of improper configuration may quickly grow to exceed reasonable storage limits.
 
-Before doing so, consult /var/lib/pgsql/XX/data/postgresql.conf settings, specifically max_wal_size and [min_wal_size](https://www.postgresql.org/docs/12/wal-configuration.html).
+Before doing so, consult /var/lib/pgsql/XX/data/postgresql.conf settings, specifically max_wal_size and [min_wal_size](https://www.postgresql.org/docs/current/wal-configuration.html).
 
 ::: danger
 **This is considered very risky. There is a risk of permanent data loss. Do not proceed unless absolutely necessary.**
 :::
 
-The following interaction assumes PostgreSQL 11 is installed. 11 would change to 10 or 12 as appropriate.
+The following interaction assumes PostgreSQL 11 is installed. Substitute the installed major version as appropriate. The systemd unit is `postgresql`, aliased to `postgresql-XX`.
 
 ```bash
 systemctl stop postgresql
@@ -77,6 +100,6 @@ systemctl stop monit
 # Reset WAL
 /usr/pgsql-11/bin/pg_resetwal  /var/lib/pgsql/11/data/
 systemctl start postgresql
-systmectl start monit
+systemctl start monit
 ```
 

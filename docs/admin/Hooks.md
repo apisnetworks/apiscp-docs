@@ -1,14 +1,23 @@
 # Hooks
 
-The hook subsystem provides a simple, passive interface to ApisCP without module extensions. Hooks come in two flavors, account and API. Account hooks are available for edit, create, delete, suspend, activate, import, and export operations. Unlike a module, a hook *cannot* interrupt flow.
+The hook subsystem provides a simple, passive interface to ApisCP without module extensions. Hooks come in two flavors, account and API. Account hooks are available for create, edit, delete, suspend, activate, and import operations. Unlike a module, a hook *cannot* interrupt flow.
 
 ## Account hooks
 
 ### Installation
 
-Example hooks are provided in `bin/hooks` as part of the apnscp distribution. Active hooks are located in `config/custom/hooks`. All hooks follow a familiar interface, with the first argument the *site identifier*. Import and export hooks also include the target format as well as source/destination file respectively.
+Example hooks are provided in `bin/hooks` as part of the apnscp distribution. Active hooks are located in `config/custom/hooks`. All hooks follow a familiar interface, with the first argument the *site identifier* (siteXX). The import hook also includes the import format and backup location.
 
-A hook is accepted if it has a ".php" or ".sh" extension. Any other matching hook is ignored.
+| Hook              | Helper        | Runs                                  | Arguments                |
+| ----------------- | ------------- | ------------------------------------- | ------------------------ |
+| addDomain         | AddDomain     | after account is created              | site                     |
+| editDomain        | EditDomain    | before changes are applied to services; pending values in siteXX/info/new | site |
+| deleteDomain      | DeleteDomain  | before services are removed           | site                     |
+| suspendDomain     | SuspendDomain | after account is suspended            | site                     |
+| activateDomain    | ActivateDomain| after account is activated            | site                     |
+| importDomain      | ImportDomain  | after account is imported             | site, format, backup path |
+
+A hook is accepted if it has a ".php" or ".sh" extension. When both exist, ".sh" takes precedence. Any other matching hook is ignored. PHP hooks are run with the panel's PHP interpreter; shell hooks are executed directly and must be executable (`chmod +x`). A non-zero exit status is reported as a warning and does not roll back the operation.
 
 ```bash
 cd /usr/local/apnscp
@@ -28,9 +37,9 @@ Programming is covered in detail in [PROGRAMMING.md](../PROGRAMMING.md). Hooks a
 *Hooks are only called if the method is the first call of the module API.* For tighter control, a surrogate is preferred, which is always called when the corresponding method is called.
 :::
 
-API hooks are declared in `config/custom/boot.php` as with other overrides. Hooks are intended to initialize early in the request lifecycle. Once a module is invoked, associated callbacks are frozen.
+API hooks are declared in `config/custom/boot.php` as with other overrides. Hooks are intended to initialize early in the request lifecycle. Once a module is invoked, associated callbacks are frozen. `\a23r` is an alias of `apnscpFunctionInterceptor`.
 
-*API hooks are only called if the method is the first call of the module API.* For tighter control, a [surrogate](../PROGRAMMING.md#extending-modules-with-surrogates) is preferred, which is always called when the corresponding method is called.
+The callback receives the method's return value and its arguments. Optional arguments omitted by the caller are filled in with their default values, so `$args` may be destructured safely.
 
 ```php
 <?php

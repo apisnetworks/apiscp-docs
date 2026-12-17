@@ -19,18 +19,22 @@ alias: migrations
 - Cronjobs
 - Users, quota limits, passwords
     \- Each user assigned unique user ID
-    \- Conflicting email addresses by default fail, set `--conflict=merge` per [Merge Policy](https://hq.apiscp.com/cpanel-apnscp-migration/#email-conflict)
+    \- Conflicting email addresses by default fail, set `--conflict=merge` per [Merge Policy](#email-conflict)
 - Email aliases, forwards
     \- Conflict policy applies
 - Restores inboxes and files within /homedir
 - Addon domains, parked domains (aliases to primary domain)
 - MySQL databases, users (override conflict with `-c mysql,dbaseprefix`)
-- DNS change on migration, disable with `--no-activate`
-- Automatic Web App scan + enrollment in nightly updates (`--no-scan`disables)
-- Add last login IPs to delegated whitelist if platform version supported (v8+, see [Caveats](https://hq.apiscp.com/cpanel-apnscp-migration/#caveats) section)
+    \- Each imported database is scheduled for a zip export every 3 days (see [Backups](Backups.md#database-exports))
+- PostgreSQL dumps (limited support)
+    \- Dumps are extracted to `~/psql` and `psql_users.sql`/`psql_grants.sql` copied to the account admin's home; import these manually
+- DNS zones (`--no-dns` disables), DNS change on migration (`--no-activate` disables)
+- Mail is disabled for domains whose `MXCHECK-` directive is *remote* or *secondary*
+- Automatic Web App scan + enrollment in nightly updates (`--no-scan` disables)
+- Last login IPs from the past 12 months added to the Rampart [delegated whitelist](../FIREWALL.md#delegated-whitelisting) when *[rampart]* => *delegated_whitelist* is nonzero (default *0*, disabled)
 - Translate paths for web-accessible files
 - Convert Mailman mailing lists to Majordomo
-- Migrate SquirrelMail address books and user preferences
+- Migrate SquirrelMail address books and user preferences (requires `--unsafe-sources`)
 
 ## Basic usage
 
@@ -38,8 +42,10 @@ alias: migrations
 ImportDomain --format=cpanel /path/to/cpmove-backup.tar.gz
 ```
 
+`--format=cpanel` is required; cPanel archives are not autodetected. Either a `cpmove-*.tar.gz` archive or an extracted backup directory may be given. `-p`/`--plan=NAME` sets the base [plan](Plans.md) when the backup's `PLAN=` doesn't match an existing plan. `-o json` emits the message buffer as JSON for scripted imports.
+
 ::: danger
-Never run ImportDomain where the decompressed backup source is in the current working directory. `ImportDomain --format=cpanel ./` will force a terminal logout as it relocates the backup and closes are open file handles to prevent tampering during restore.
+Never run ImportDomain where the decompressed backup source is in the current working directory. `ImportDomain --format=cpanel ./` will force a terminal logout as it relocates the backup into a temporary `apnscp-migration*` directory alongside it and kills all processes holding it open to prevent tampering during restore. The backup is moved back once import concludes.
 :::
 
 ## Account creation
@@ -127,11 +133,11 @@ Once an import concludes, the filesystem is scoured for known web apps to be enr
 
 #### Let's Encrypt Bootstrap
 
-Following migration, ApisCP will attempt to request SSL for each hostname as well as a wildcard certificate for subdomains up to 3 times over the next 48 hours. SSL bootstrapping enqueues a job, which takes up ~100 KB for each site. `--no-bootstrap` disables SSL bootstrapping.
+Following migration, ApisCP will request SSL for each hostname (up to 100 hostnames) as well as a wildcard certificate for subdomains. A failed request is retried every 12 hours up to *[letsencrypt]* => *bootstrap_attempts* times (default 3). SSL bootstrapping enqueues a job, which takes up ~100 KB for each site. `--no-bootstrap` disables SSL bootstrapping.
 
 ### Deleting backup after import
 
-`--delete` will discard the import after a successful backup.
+`--delete` will discard the backup after a successful import.
 
 ### Resetting plan spec
 
@@ -139,15 +145,19 @@ Following migration, ApisCP will attempt to request SSL for each hostname as wel
 
 ### Dry-runs
 
-`--dry-run` enables a dry-run on import. Depending upon the leg and flags, this may:
+`-n`/`--dry-run` enables a dry-run on import. Depending upon the leg and flags, this may:
 
 - Similar to `--dump` when `--no-create` is NOT present
 - Mixed with `--reset`, similar to `EditDomain --dry-run --reset`
 - No behavior when used with `--no-create`
 
+::: warning
+`--dry-run --no-create` still performs the data import. Only account creation is simulated.
+:::
+
 ### Importing webmail configuration
 
-`--unsafe-sources` allows importing unchecked, potentially hazardous, backup data including SquirrelMail preference files and Roundcube MySQL directives. The consistency and validity of this data is not checked. **Do not enable this option unless you are confident the backup has not been tampered with**.
+`--unsafe-sources` allows importing unchecked, potentially hazardous, backup data, presently SquirrelMail address books and preference files (`.sqmaildata/`). The consistency and validity of this data is not checked. **Do not enable this option unless you are confident the backup has not been tampered with**.
 
 ### Reapplying components
 **New in 3.2.32**
@@ -255,7 +265,7 @@ ImportDomain --format=cpanel --no-create /mydomain-updated.tar.gz
 
 ## Simple cPanel migration example
 
-- On the new ApisCP server, create a`/migrations` folder
+- On the new ApisCP server, create a `/migrations` folder
 - On the old cPanel server, run ssh-keygen and don't set a password (this is temporary)
 - `cat /root/.ssh/id_rsa.pub` and put that on the new server in `/root/.ssh/authorized_keys`
 
@@ -273,10 +283,9 @@ done
 ```
 
 - Replace the accounts with the name of accounts you want to migrate and it will package them up and dump them in the migrations folder on the new server.
-- Then you can run the importer on the new server and update your nameservers.
+- Then run `ImportDomain --format=cpanel` on each archive in `/migrations` on the new server and update nameservers.
 
-It's crude but it works, could also be further automated but I wanted to have more control.
-when you're done, delete the SSH key and remove from authorized_keys
+When finished, delete the temporary SSH key on the cPanel server and remove it from `/root/.ssh/authorized_keys` on the ApisCP server.
 
 ## Caveats
 
@@ -292,5 +301,5 @@ when you're done, delete the SSH key and remove from authorized_keys
 
 ## To-do
 
-- [ ] PostgreSQL user/database
+- [ ] PostgreSQL user/database automatic import (dumps are presently staged in the account admin's home)
 - [ ] Horde, SQLite to MySQL conversion

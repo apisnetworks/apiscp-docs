@@ -6,10 +6,10 @@
   "type": "module",
   "license": "ISC",
   "scripts": {
-    "docs:dev": "vitepress dev docs --port ${PORT:-8080}",
+    "docs:dev": "vitepress dev docs --port ${PORT:-8080} --host ${HOST:-localhost}",
     "dev": "npm run docs:dev",
     "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs --port ${PORT:-8080}",
+    "docs:preview": "vitepress preview docs --port ${PORT:-8080} --host ${HOST:-localhost}",
     "docs:check": "markdownlint docs/*.md docs/admin/**/*.md && prettier --list-different --write \"docs/admin/**/*.md docs/*.{js,json,css,scss,vue,md}\"",
     "linkcheck": "linkcheck :${PORT:-8080} -e",
     "docs:link-check": "npm run docs:build && start-server-and-test 'npm run docs:preview' ${PORT:-8080} linkcheck"

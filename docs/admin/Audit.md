@@ -2,7 +2,7 @@
 
 [Fortification](Fortification.md) runs PHP as its own user. Keeping a separate, non-privileged system user provides several benefits over same-user operation which is common in competing control panels.
 
-A separate user is created when the [service parameter](Plans.md) `apache`,`webuser` is a value other than `None` or the account username (`siteinfo`,`admin_user`). ApisCP only supports two values at this time, `apache` and `None`.
+A separate user is created when the [service parameter](Plans.md) `apache`,`webuser` (`php`,`user` on newer platforms) is a value other than `None` or the account username (`siteinfo`,`admin_user`). Accepted values are `apache` (default), `None` to run as the account admin, or another user on the account. Running as the account admin disables the protections described here.
 
 Assume a two-user account consisting of `myadmin`, and `tom`. `myadmin` is the primary user. `root` represents protected system files. `apache` is the web user. Following recommended defaults in a Fortification profile, a filesystem may contain the following ownership.
 
@@ -28,7 +28,7 @@ Install a plugin, [classic-editor](https://wordpress.org/plugins/classic-editor/
 cpcmd -d mytestdomain.test wordpress:plugin-install mytestdomain.test '' classic-editor
 ```
 
-Next, disable Fortification to allow plugin installation in the GUI.
+Next, relax Fortification to MIN to allow plugin installation in the GUI.
 
 ```bash
  cpcmd -d mytestdomain.test webapp:fortify mytestdomain.test '' min
@@ -38,7 +38,7 @@ Next, disable Fortification to allow plugin installation in the GUI.
 
 ![Installing classic-widget without FTP](./images/audit-classic-widget-install.mp4)
 
-`lstree` can quickly identify permissions within the filesystem. Note the ownership difference between `wp-content/plugins/classic-editor` and `wp-content/plugins-classic-widgets`.
+`tree` can quickly identify ownership within the filesystem. Note the ownership difference between `wp-content/plugins/classic-editor` and `wp-content/plugins-classic-widgets`.
 
 ```bash
 cd /var/www/html
@@ -69,6 +69,17 @@ tree wp-content/ -L 2 -u -F
 
 Audit generation looks for files or directories that PHP-FPM, running as *apache*, may modify. Files that are owned by user *myadmin* or lack [write permissions](https://kb.apiscp.com/guides/permissions-overview/) by user *apache* are not reported in audit generation. Audits are generated in the GUI under **Web** > **Web Apps** > *Security* > **Audit** or using `file:audit`.
 
+`$requirements` accepts the following keys, each mapped to a `find` test:
+
+| Key | Purpose |
+| --- | ------- |
+| user | Owner. Defaults to the web server user when no requirements are given |
+| perm | Permissions in octal or symbolic form, e.g. `o+w` |
+| mtime, ctime | Days; positive is more than *n* days ago, negative is less than *n* days ago |
+| name, regex | Glob or regular expression match on filename (mutually exclusive) |
+
+`$union` set to true requires all criteria to match; false reports files matching any criterion.
+
 [API Signature](https://api.apiscp.com/class-File_Module.html#_audit): `file:audit(string $path,[array $requirements = [],[bool $union = true]])`
 
 ```bash
@@ -81,17 +92,24 @@ cpcmd -d mytestdomain.test file:audit /var/www/html ['user':apache,'perm':'o+w']
 # - wp-admin/includes/file.php
 ```
 
-This report is inconclusive to whether a file has been tampered but reports *if* it could be. To parameterize the above command, `web:get-docroot` and `php:pool-get-user` may be used.
+This report is inconclusive to whether a file has been tampered but reports *if* it could be. To parameterize the above command, `web:get-docroot` and `php:pool-owner` may be used.
 
 ```bash
 audit() { 
-	cpcmd -d "$1" file:audit "$(cpcmd -d "$1" web:get-docroot mytestdomain.test)" ['user':"$(cpcmd -d "$1" php:pool-owner mytestdomain.test)",'perm':'o+w'] false
+	cpcmd -d "$1" file:audit "$(cpcmd -d "$1" web:get-docroot "$1")" ['user':"$(cpcmd -d "$1" php:pool-owner)",'perm':'o+w'] false
 }
 
 # Call as "audit mytestdomain.test"
 ```
 
 In the case of WordPress, [verify-checksums](https://developer.wordpress.org/cli/commands/core/verify-checksums/) helps to rapidly ferret out changes knowing from the audit results above which files require further scrutiny and too, which files have an irregular checksum.
+
+Files modified recently narrow the search further:
+
+```bash
+# Files owned by apache changed in the last 3 days
+cpcmd -d mytestdomain.test file:audit /var/www/html ['user':apache,'mtime':-3]
+```
 
 ```bash
 cd /var/www/html
@@ -103,7 +121,7 @@ wp-cli core verify-checksums
 ```
 
 ::: tip "wp-cli core" only checks system files
-Plugins and themes should also be validated. These commands are `wp-cli plugin verify-checksum --all` and `wp-cli theme verify-checksum --all` respectively.
+Plugins and themes should also be validated. Plugins hosted on wordpress.org may be checked with `wp-cli plugin verify-checksums --all`. Themes have no checksum command; compare against a fresh copy instead.
 :::
 
 ## Resetting auditable files

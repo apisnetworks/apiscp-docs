@@ -11,23 +11,24 @@ EditDomain -c dns,provider=katapult -c dns,key=Ku83HzcXaz domain.com
 Where the "key" is created within Katapult. See [Katapult API Reference](https://developers.katapult.io/api/docs/latest/authentication/) for more information.
 
 ### Organizations
-Keys may be attached to multiple organizations. ApisCP will use the first valid organization when determining where to create the zone. This can be overridden by 
-specifying 'token' and 'org' fields:
+Keys may be attached to multiple organizations. ApisCP will use the first organization that is not suspended when determining where to create the zone. The lookup is cached per account until the token changes. This can be overridden by specifying `token` and `org` fields; no other fields are accepted:
 
 ```bash
-EditDomain -c dns,provider=katapult -c dns,provider='[token:Ku83HzcXaz,org:org_AmJ024]' domain.com
+EditDomain -c dns,provider=katapult -c dns,key='[token:Ku83HzcXaz,org:org_AmJ024]' domain.com
 ```
+
+Tokens must be at least 32 characters. Requests are sent to `https://api.katapult.io/core/v1/`.
 
 ### Setting as default
 
-Katapult may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://docs.apiscp.com/admin/Scopes). When adding a site in Nexus or [AddDomain](https://hq.apnscp.com/working-with-cli-helpers/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+Katapult may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 
 ```bash
 cpcmd scope:set dns.default-provider katapult
 # Note, this method is insecure prior to 3.2.42, see below!
-cpcmd scope:set dns.default-provider-key Ku83HzcXaz'
+cpcmd scope:set dns.default-provider-key 'Ku83HzcXaz'
 ```
 
 ::: warning 

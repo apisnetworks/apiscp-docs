@@ -1,6 +1,6 @@
 # AWS Route 53 DNS Provider
 
-This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS support for accounts that use AWS. This provider is built into apnscp.
+This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use AWS. This provider is built into ApisCP.
 
 ## Configuring
 
@@ -8,16 +8,16 @@ This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS suppor
 EditDomain -c dns,provider=aws -c dns,key='[key:ABCDEF123,secret:AbCdEf12345]' domain.com
 ```
 
-Where the key is created within AWS. Your API key is available within your [AWS IAM Console](https://console.aws.amazon.com/iam/home?#/home). See also [Managing Access Keys for Your AWS Account Root User](https://docs.aws.amazon.com/general/latest/gr/managing-aws-access-keys.html).
+Where the key is created within AWS. Both `key` and `secret` are required; the pair is validated by querying the hosted zone count. Prefer an IAM user restricted to Route 53 (for example, the *AmazonRoute53FullAccess* managed policy) over root account keys. Your API key is available within your [AWS IAM Console](https://console.aws.amazon.com/iam/home?#/home). See also [Managing Access Keys for Your AWS Account Root User](https://docs.aws.amazon.com/general/latest/gr/managing-aws-access-keys.html).
 
 ### Configurables
 * key: IAM key
 * secret: IAM secret
-* region: AWS region. Refer to [Regions and Availability Zones](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.RegionsAndAvailabilityZones.html)
+* region: AWS region, default `us-west-2`. Route 53 is a global service; region selects the API endpoint only. Unknown regions are rejected. Refer to [Regions and Availability Zones](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.RegionsAndAvailabilityZones.html)
 
 ### Setting as default
 
-AWS may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://gitlab.com/apisnetworks/apnscp/blob/master/docs/admin/Scopes.md). When adding a site in Nexus or [AddDomain](https://hq.apnscp.com/working-with-cli-helpers/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+AWS may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 

@@ -6,57 +6,68 @@ Local delivery agent ("LDA") handles last mile delivery of mail locally to the s
 
 ## Delivery pipeline
 
-Message filtering is done prior to delivery via maildrop. Each message goes through two levels of filters: (1) global — processed first in `/etc/maildroprc` followed by (2) local per-user filters in `$HOME/.mailfilter`. Basic filtering recipes are provided below. Syntax and usage may be found in [mailfilter(7)](https://www.courier-mta.org/maildropfilter.html).
+Message filtering is done prior to delivery via maildrop. Each message goes through two levels of filters: (1) global — processed first in the account's `/etc/maildroprc` followed by (2) local per-user filters in `$HOME/.mailfilter`. Basic filtering recipes are provided below. Syntax and usage may be found in [mailfilter(7)](https://www.courier-mta.org/maildropfilter.html).
+
+maildrop runs within the account's filesystem, so "global" refers to siteXX/fst/etc/maildroprc. This file is owned by the Site Administrator and copied into new accounts from /usr/local/apnscp/storage/opcenter/filelists/siteinfo/etc/maildroprc. The server's own /etc/maildroprc only sets `DEFAULT=Mail` for system users. When the spam filter changes, Bootstrapper comments or uncomments the `spamc` line in every account's maildroprc and in the template.
 
 Depending upon spam filtering technology, there may be a separate "xfilter" call for external message filtering. rspamd filters before enqueueing a message whereas SpamAssassin occurs *after* enqueueing the message.
 
 ### SpamAssassin
 
-SpamAssassin is invoked from the global maildrop filter, `/etc/maildroprc`. The following block of code passes the message off to SpamAssassin if it is smaller than 512 KB.
+SpamAssassin is invoked from the account's global maildrop filter, `/etc/maildroprc`. The following block of code passes the message off to SpamAssassin if it is smaller than `MAX_SCAN`, 512 KB by default (`spamassassin_scan_threshold` in [Bootstrapper](Bootstrapper.md)).
 
 ```maildrop
-if ($SIZE < 524288)
+if ($SIZE < $MAX_SCAN)
 {
-        xfilter "/usr/bin/spamc -u $RECIPIENT"
+    exception {
+        xfilter "/usr/bin/spamc -u $LOGNAME"
+    }
 }
 ```
 
-These 4 lines are required for a message to be filtered through SpamAssassin. Removal of these lines from `/etc/maildroprc` will cause mail to be delivered unfiltered. Further, the linebreaks are critical. Opening and closing braces **must** be on their own lines. [K&R/KNF style braces](http://en.wikipedia.org/wiki/Indent_style#BSD_KNF_style) **do not** work. Likewise, ensure line endings are correct (previous warning).
+These lines are required for a message to be filtered through SpamAssassin. Removal of these lines from `/etc/maildroprc` will cause mail to be delivered unfiltered. Further, the linebreaks are critical. Opening and closing braces **must** be on their own lines. [K&R/KNF style braces](http://en.wikipedia.org/wiki/Indent_style#BSD_KNF_style) **do not** work. Likewise, ensure line endings are correct (previous warning).
 
 ### rspamd
 
-Filtering occurs at SMTP connection time. Any maildrop rules applied are applied after scoring has been established.
+Filtering occurs at SMTP connection time. Any maildrop rules applied are applied after scoring has been established. The `spamc` line is commented out in each account's maildroprc.
+
+When rspamd runs in [piggyback mode](Mail.md#selection), Bootstrapper inserts a block delimited by `# BEGIN MANAGED BLOCK - DO NOT TOUCH` after `DELETE_THRESHOLD` that copies messages to the `learn_spam` or `learn_ham` aliases based on SpamAssassin's score.
 
 ## Default maildrop filter
 
-/etc/maildroprc
+siteXX/fst/etc/maildroprc (/etc/maildroprc within the account)
 
 ```maildrop
 # Global maildrop rules go here
 # See http://www.courier-mta.org/maildrop/maildropfilter.html for syntax
-if ($SIZE < 524288)
+MAX_SCAN=524288
+# Uncomment this value to override system default threshold
+#DELETE_THRESHOLD="7"
+
+if ($SIZE < $MAX_SCAN)
 {
-        exception {
-                xfilter "/usr/bin/spamc -u $RECIPIENT"
-        }
+    exception {
+        xfilter "/usr/bin/spamc -u $LOGNAME"
+    }
 }
 
-DELETE_THRESHOLD=10.0
-if (/^X-Spam-Flag: YES/)
+if (/^X-Spam(?:-Flag)?: Yes/)
 {
-        /X-Spam-Score: (\d+)/
-        if ($MATCH1 >= $DELETE_THRESHOLD)
-        {
-                to /dev/null
-        }
-        else
-        {
-                to Mail/.Spam/
-        }
+    /^X-Spam-Score: ([-\.\d]+)/
+    if ($MATCH1 >= $DELETE_THRESHOLD)
+    {
+        to /dev/null
+    }
+    else
+    {
+        to Mail/.Spam/
+    }
 }
 ```
 
-**Explanation:** if the message size is smaller than 512 KB, hand it off to SpamAssassin. `DELETE_THRESHOLD` is the maximum score an e-mail may have *if and only if* it is labeled as spam. If the score is greater or equal to `DELETE_THRESHOLD`, then the message will be deleted by being sent to `/dev/null` otherwise deliver to the Spam mailbox on the server.
+**Explanation:** if the message size is smaller than `MAX_SCAN` (512 KB), hand it off to SpamAssassin. `DELETE_THRESHOLD` is the maximum score an e-mail may have *if and only if* it is labeled as spam. If the score is greater or equal to `DELETE_THRESHOLD`, then the message will be deleted by being sent to `/dev/null` otherwise deliver to the Spam mailbox on the server.
+
+`DELETE_THRESHOLD` is passed from Postfix to maildrop as an environment variable and set server-wide with the `mail.spam-deletion-threshold` [Scope](Scopes.md). Defaults are 7 for SpamAssassin and 25 for rspamd. An account overrides it by uncommenting `DELETE_THRESHOLD`, either directly, from **Mail** > **Spam Filter**, or with `cpcmd -d DOMAIN spamfilter:set-delivery-threshold SCORE`.
 
 ### Special vars
 
@@ -72,7 +83,7 @@ Postfix exposes several additional variables to improve message parsing capabili
 
 Of all exposed variables, `SENDER` allows one to discard messages generated by the server itself by examining if the sender is null, in which case the value matches `MAILER-DAEMON`. 
 
-Note, null-sender value may be changed by [overriding](Customizing#Postfix)  [`empty_address_recipient`](https://www.postfix.org/postconf.5.html#empty_address_recipient).
+Note, null-sender value may be changed by [overriding](Customizing.md#postfix) [`empty_address_recipient`](https://www.postfix.org/postconf.5.html#empty_address_recipient).
 
 ```
 if ($SENDER ne "MAILER-DAEMON")
@@ -106,12 +117,12 @@ Adding `to $DEFAULT` at the end of the global filtering file will deliver the me
 
 `LOGNAME` holds the current username on the server. A simple check can be used to prohibit user filtering for a specific user.
 
-/etc/maildroprc
+siteXX/fst/etc/maildroprc
 
 ```maildrop
-if ($SIZE < 524288)
+if ($SIZE < $MAX_SCAN)
 {
-        xfilter "/usr/bin/spamc -u $RECIPIENT"
+        xfilter "/usr/bin/spamc -u $LOGNAME"
 }
 # User "bill" loves his spam
 if ($LOGNAME ne "bill" && /^X-Spam-Flag: YES/)
@@ -123,9 +134,9 @@ if ($LOGNAME ne "bill" && /^X-Spam-Flag: YES/)
 Likewise to disable checking the filter file for a user, the above recipe can be further modified…
 
 ```maildrop
-if ($SIZE < 524288)
+if ($SIZE < $MAX_SCAN)
 {
-        xfilter "/usr/bin/spamc -u $RECIPIENT"
+        xfilter "/usr/bin/spamc -u $LOGNAME"
 }
 # User "bill" loves his spam
 if ($LOGNAME ne "bill" && /^X-Spam-Flag: YES/)
@@ -143,9 +154,9 @@ Note that eq, lt, le, gt, ge, ne are used for string comparisons, while ==, <, <
 
 ### Using a single SpamAssassin instance
 
-One user account may be delegated to handle all SpamAssassin filtering settings for all e-mail accounts. Replace the e-mail-specific variable, `$RECIPIENT` with the full user’s login`/etc/maildroprc`. For example, to let the user named example on the domain example.com handle spam filtering for all users on the domain example.com:
+One user account may be delegated to handle all SpamAssassin filtering settings for all e-mail accounts. Replace the user-specific variable, `$LOGNAME`, with the full user’s login in the account's `/etc/maildroprc`. For example, to let the user named example on the domain example.com handle spam filtering for all users on the domain example.com:
 
-File:`/etc/maildroprc`
+File: siteXX/fst/etc/maildroprc
 
 ```maildrop
 # Global maildrop rules go here
@@ -239,13 +250,23 @@ If you would like to forward *and* store a copy of the message on the server, th
 cc "!user@mydomain.com"
 ```
 
+## Vacation responder
+
+Vacation auto-replies (**Mail** > **Vacation Responder**, or `email:enable-vacation`, `email:set-vacation-options`, and `email:remove-vacation`) are implemented as a maildrop recipe. Enabling vacation appends `include "$HOME/.vacationrc"` to the user's `~/.mailfilter`. ~/.vacationrc contains the recipe that pipes a copy of each message to `mailbot`, and `~/.vacation.db` records which senders have already received a reply. Disabling vacation removes the include line and the reply database. Any other rules in `.mailfilter` are preserved.
+
+Messages flagged as spam, or on which the user is not listed in *To:* or *Cc:* (BCCs, forwarded mail), do not receive a reply. Change `REPLYALL=0` to `REPLYALL=1` in ~/.vacationrc to reply to these messages as well.
+
+::: tip Security
+ApisCP reads and writes `~/.mailfilter`, `~/.vacationrc`, and the reply database with the account's own file permissions rather than as root. This blocks symlink attacks that previously could corrupt arbitrary files. Keep this in mind when scripting changes to these files: write them as the user, not root.
+:::
+
 ## Troubleshooting
 
 ### Mailbot ignores DSN auto-replies
 
 #### Background
 
-Mailbot, which is responsible for handling auto-replies in the vacation module of apnscp will not generate a response for certain messages. Mailbot is designed to ignore [delivery status notification](https://en.wikipedia.org/wiki/Bounce_message) emails in [check_dsn()](https://github.com/svarshavchik/courier-libs/blob/master/maildrop/mailbot.c) that contain an "Auto-Submitted" header.
+Mailbot, which is responsible for handling auto-replies in the vacation module of ApisCP will not generate a response for certain messages. Mailbot is designed to ignore [delivery status notification](https://en.wikipedia.org/wiki/Bounce_message) emails in [check_dsn()](https://github.com/svarshavchik/courier-libs/blob/master/maildrop/mailbot.c) that contain an "Auto-Submitted" header.
 
 #### Solution
 

@@ -2,7 +2,28 @@
 
 [MariaDB](https://mariadb.org), a drop-in MySQL replacement developed by the original author of MySQL is used instead of MySQL. This decision was motivated strongly by greater stability in the product over Oracle MySQL.  MariaDB is implied when referring to MySQL throughout this documentation. 
 
-MySQL version is determined at installation time via `mariadb_version`. Changing minor versions on a production server is ill-advised, instead consider migrating to another ApisCP platform using the [migration tool](Migrations%20-%20server.md). For example schema differences between 10.4 and 10.3 make a downgrade impossible ("user" is a view in 10.4 and table in 10.3). Officially, MariaDB [does not support](https://mariadb.com/kb/en/downgrading-between-major-versions-of-mariadb/) downgrading. Patch releases (10.3.1 => 10.3.2) are supported and deployed automatically without issue.
+MySQL version is determined at installation time via `mariadb_version` (default: 11.4) and recorded in `/root/apnscp-vars-runtime.yml`. Changing minor versions on a production server is ill-advised, instead consider migrating to another ApisCP platform using the [migration tool](Migrations%20-%20server.md). For example schema differences between 10.4 and 10.3 make a downgrade impossible ("user" is a view in 10.4 and table in 10.3). Officially, MariaDB [does not support](https://mariadb.com/kb/en/downgrading-between-major-versions-of-mariadb/) downgrading. Patch releases (11.4.1 => 11.4.2) are supported and deployed automatically without issue; `mariadb-upgrade` runs automatically after each package update.
+
+MariaDB 11.0 removed the legacy `mysql*` command names. Bootstrapper links `mysql`, `mysqldump`, `mysqladmin`, and similar commands to their `mariadb-*` equivalents for compatibility.
+
+## Configuration
+
+Server configuration is written to `/etc/my.cnf.d/apnscp.cnf` by the *mysql/install* Bootstrapper role. Use `mysql_custom_config` to override directives (see [Customizing.md](Customizing.md#mysql)). The error log is `/var/lib/mysql/mysqld.log`, linked to `/var/log/mysqld.log`.
+
+| Setting                        | Default            | Purpose                                                              |
+| ------------------------------ | ------------------ | -------------------------------------------------------------------- |
+| `mysql.connection-limit` Scope | 151                | Server-wide `max_connections`                                        |
+| `mysql.big-selects` Scope      | false              | When false, `max_join_size` caps queries examining over 5M records   |
+| `mysql.listening-ips` Scope    |                    | Bind MySQL to specific addresses                                     |
+| `mysql.remote-access` Scope    | `data_center_mode` | Permit remote connections                                            |
+| `mysqld_per_account_innodb`    | `data_center_mode` | Enable `innodb_file_per_table`, attributing InnoDB storage to quotas |
+
+Per-user connections are limited by *[mysql]* => *concurrency_limit*, which inherits *[database]* => *concurrency_limit* (20) when empty.
+
+```bash
+cpcmd scope:set mysql.connection-limit 300
+cpcmd scope:set cp.config mysql concurrency_limit 30
+```
 
 ## Namespacing
 All accounts are prefixed with a database namespace. In service metadata, this value is *mysql*,*dbaseprefix*. A prefix must end with an underscore ("_"). If not supplied, it will be automatically generated from the primary domain on the account. 
@@ -18,7 +39,7 @@ When a prefix is changed, all authentication details must be updated to referenc
 
 ## Enabling remote connections
 
-`data_center_mode` is a [Bootstrapper](Bootstrapper.md) setting that opens remote access to MySQL. Once opened, MySQL is protected by [Rampart](../FIREWALL.md). `data_center_mode` opens up remote MySQL access in addition to a slew of other features. If you'd like to just open MySQL, use the **mysql.remote-access** [Scope](Scopes.md).
+`data_center_mode` is a [Bootstrapper](Bootstrapper.md) setting that opens remote access to MySQL. Once opened, MySQL is protected by [Rampart](../FIREWALL.md). `data_center_mode` opens up remote MySQL access in addition to a slew of other features. If you'd like to just open MySQL, use the **mysql.remote-access** [Scope](Scopes.md), which reconfigures MySQL, the firewall, and fail2ban.
 
 ## io_uring
 **New in 3.2.49**
@@ -30,6 +51,15 @@ It may be disabled by disabling `has_io_uring` feature.
 ```bash
 cpcmd scope:set cp.bootstrapper has_io_uring false
 upcp -sb mysql/install
+```
+
+## Backups
+
+Databases may be scheduled for backup per site using `mysql:add-backup` or **Databases** > **MySQL Backups**. Defaults are taken from *[database]*: *backup_span* (every 5 days), *backup_preserve* (2 copies), and *backup_extension* (zip). Backups are written nightly by `/etc/cron.daily/10backup_dbs` to `~/mysql_backups/` of the Site Administrator. Set `manual_database_backups` in Bootstrapper to remove this cron job when backups are handled elsewhere.
+
+```bash
+# Back up mydb every day, keep 7 copies, compressed with gzip
+cpcmd -d domain.com mysql:add-backup mydb gz 1 7
 ```
 
 ## Troubleshooting
@@ -50,14 +80,15 @@ In the above, MySQL is disabled and all databases/grants removed from an account
 
 #### Background
 * **Impact:** Severe
-* **Affects:** All known versions when `data_center_mode` is enabled
+* **Affects:** All known versions when `mysqld_per_account_innodb` is enabled (default when `data_center_mode` is enabled)
 
 In certain situations, when an account has a disk quota present and the account runs over 
 quota, MySQL can first crash, then on autorepair continue to crash due to quota restrictions.
 
 Sample from /var/log/mysqld.log:
 
-<pre>
+```
+
 7f51e07fd700 InnoDB: Error: Write to file ./somedb/sometable.ibd failed at offset 180224.
 InnoDB: 16384 bytes should have been written, only 0 were written.
 InnoDB: Operating system error number 122.
@@ -72,7 +103,8 @@ InnoDB: Some operating system error numbers are described at
 InnoDB: http://dev.mysql.com/doc/refman/5.6/en/operating-system-error-codes.html
 170802  6:12:06 [ERROR] InnoDB: File ./somedb/sometable.ibd: 'os_file_write_func' returned OS error 222. Cannot continue operation
 170802 06:12:06 mysqld_safe Number of processes running now: 0
-170802 06:12:06 mysqld_safe mysqld restarted</pre>
+170802 06:12:06 mysqld_safe mysqld restarted
+```
 
 #### Solution
 Remove the disk quota from the account temporarily to allow MySQL to repair the tables. Once the table has been repaired, disk quotas can be reapplied to the account. 
@@ -127,7 +159,7 @@ find -L /var/lib/mysql -mindepth 2 -type f -iregex '.*/wp_posts\.\(ibd\|myd\)' |
 done
 ```
 
-Table is corrupted. Restore from backup located within the user's home directory beneath `mysql_backups/`.
+Table is corrupted. Restore from backup located within the user's home directory beneath `mysql_backups/`. `mysql:repair-database` may also be attempted against the affected database. When only InnoDB data files survive, `mysql:recover-innodb-from-disk` imports `.ibd` files from a directory into an existing database with matching table definitions (requires `innodb_file_per_table`).
 
 
 ### Row size too large

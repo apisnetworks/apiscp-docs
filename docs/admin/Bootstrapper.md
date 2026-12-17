@@ -42,19 +42,29 @@ Components of Bootstrapper may be provided as additional arguments. For example,
 upcp -sb mail/configure-postfix mail/rspamd mail/spamassassin
 ```
 
-[bootstrap.yml](https://gitlab.com/apisnetworks/apnscp/-/blob/master/resources/playbooks/bootstrap.yml) provides a list of all available Bootstrapper stages.
+[bootstrap.yml](https://gitlab.com/apisnetworks/apnscp/-/blob/master/resources/playbooks/bootstrap.yml) provides a list of all available Bootstrapper stages. `upcp -l` lists them from the command-line.
+
+Runtime variables may be passed to Bootstrapper with `--var`, which may be repeated. These apply to the current run only and are not saved.
+
+```bash
+upcp -sb --var force=true apnscp/install-extensions
+```
+
+Only one Bootstrapper instance may run at a time. `upcp -w` waits for a running instance, including one dispatched by a [Scope](Scopes.md), to finish. Output from `upcp -b` is logged to `/usr/local/apnscp/storage/logs/bootstrapper.log`.
 
 ### Output callbacks
 
-To view only tasks that have changed, specify actionable as your callback plugin either in ansible.cfg or ANSIBLE_STDOUT_CALLBACK. It's easy from the command-line: `env ANSIBLE_STDOUT_CALLBACK=actionable ansible-playbook bootstrap.yml`. Callbacks are provided in [Ansible's documentation](https://docs.ansible.com/ansible/latest/plugins/callback.html). For example, the "profile_roles" callback may be used to evaluate role performance.
+`upcp` uses the bundled *actionable* callback, which reports only tasks that have changed. Running `ansible-playbook` directly uses the *yaml* callback configured in resources/playbooks/ansible.cfg. Override either with ANSIBLE_STDOUT_CALLBACK: `env ANSIBLE_STDOUT_CALLBACK=actionable ansible-playbook bootstrap.yml`. Passing `-v`, `-vv`, or `-vvv` to `upcp` switches to the *default*, *debug*, or *dense* callback respectively. Callbacks are provided in [Ansible's documentation](https://docs.ansible.com/ansible/latest/plugins/callback.html). For example, the "profile_roles" callback may be used to evaluate role performance.
 
 ## Configuration
 
 [Scopes](Scopes.md) are the preferred method of managing system administration, which provide additional checks beyond modifying a variable to ensure ApisCP will be in a consistent state after Bootstrapper completes. Bootstrapper may also be modified manually by hand or through the *cp.bootstrapper* Scope.
 
 ```bash
-# Get a list of all changed configuration 
+# Get all configuration, defaults merged with overrides
 cpcmd scope:get cp.bootstrapper
+# Get a single variable
+cpcmd scope:get cp.bootstrapper panel_headless
 # Get a list of default configuration + changed variables for a tag
 env YAML_INLINE=4 cpcmd scope:get cp.bootstrapper mail/rspamd
 ```
@@ -78,23 +88,36 @@ Using a Scope is much faster. `cpcmd scope:set cp.headless true` is the equivale
 Bootstrapper allows passing off variables to determine how a set of tasks (called "roles") will respond. The primary usage is with installing [PHP](PHP-FPM.md) modules, which allows the platform to step through resolving, compilation, and installation in a coherent, fail-safe process.
 
 ```bash
-cd /usr/local/apnscp
+cd /usr/local/apnscp/resources/playbooks
 ansible-playbook --tags=php/install-extensions --extra-vars 'pecl_extensions="igbinary"' bootstrap.yml
 # Alternatively, more complex
 ansible-playbook --tags=php/install-extensions --extra-vars 'pecl_extensions=["mailparse","https://github.com/php-memcached-dev/php-memcached.git","https://pecl.php.net/get/inotify-2.0.0.tgz"]' bootstrap.yml
 ```
 
 ## Injecting hooks
-ApisCP provides a few hooks during bootstrapping:
+ApisCP provides a few hooks during bootstrapping. Each hook is an empty role under `resources/playbooks/roles/custom/`. Place tasks in `roles/custom/HOOK/tasks/main.yml`; these files are not part of the distribution and are left in place by updates, including `upcp --reset`.
 
-- `custom/preflight`: before running any play
-- `custom/bootstrapped`: after admin account is created, before filesystem template populated
-- `custom/validate-account`: before setting up an account with AddDomain
-installed: she's done!
-- `custom/installed`: panel installed
+| Hook                     | Playbook        | Runs                                                              |
+| ------------------------ | --------------- | ----------------------------------------------------------------- |
+| `custom/preflight`       | bootstrap.yml   | before running any play                                           |
+| `custom/bootstrapped`    | bootstrap.yml   | after admin account is created, before filesystem template populated |
+| `custom/validate-account`| bootstrap.yml   | before validating a mock account with AddDomain                   |
+| `custom/installed`       | bootstrap.yml   | panel installed                                                   |
+| `custom/preaddin`, `custom/postaddin` | addin.yml | before/after an addin under `resources/playbooks/addins/` runs |
+| `custom/premigrate`, `custom/postmigrate` | migrator.yml | before/after platform migrations (`upcp -m` or automatic on update) |
+
+```yaml
+# resources/playbooks/roles/custom/installed/tasks/main.yml
+- name: Install additional packages
+  dnf:
+    name: [htop, ncdu]
+    state: present
+```
 
 ## Migrating changes
-Copying `/root/apnscp-vars-runtime.yml` and `/root/apnscp-vars.yml` to a new server will provide identical server configuration. A lookover is recommended as node-specific configuration may be copied over in the process.
+Bootstrapper merges variables in order of precedence: `/root/apnscp-vars-runtime.yml` (written by `cp.bootstrapper`), `/root/apnscp-vars.yml` (installation-time settings), then role and playbook defaults in `resources/playbooks/`. Copying `/root/apnscp-vars-runtime.yml` and `/root/apnscp-vars.yml` to a new server will provide identical server configuration. A lookover is recommended as node-specific configuration may be copied over in the process.
+
+![Configuration layers](./images/configuration-layers.svg)
 
 ## See also
 - [Ansible for DevOps](https://www.ansiblefordevops.com/) - excellent book on understanding Ansible

@@ -20,9 +20,10 @@ The following quickstart assumes **cp-collect** stores domain information within
     su api.mydomain.com
     cd /var/www
     git clone https://github.com/apisnetworks/cp-api /var/www/html-api
-    cp .env.example .env
+    mv html html.old
     ln -s html-api/public html
     cd html-api
+    cp .env.example .env
     composer install
     exit
     ```
@@ -35,7 +36,7 @@ The following quickstart assumes **cp-collect** stores domain information within
     cpcmd -d api.mydomain.com letsencrypt:request '[api.mydomain.com]'
     ```
 
-4. Add grants for user to [proxy database](https://github.com/apisnetworks/cp-collector/README.md).
+4. Add grants for user to [proxy database](Collector.md).
 
     ```bash
     cpcmd -d collector.mydomain.com mysql:add-user apiuser localhost random-password
@@ -111,4 +112,4 @@ curl -i \
 
 ## Debugging
 
-Set `APP_ENV=` to `local` and `APP_DEBUG=false`. By default, `production` is used which masks errors.
+Set `APP_ENV=` to `local` and `APP_DEBUG=true`. By default, `production` is used which masks errors.

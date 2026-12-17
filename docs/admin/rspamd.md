@@ -8,11 +8,13 @@ For the less attentive variety `cpcmd scope:set system.integrity-check 1` perfor
 
 ## Single-server scanning with local Redis
 
-This is the default mode that unlocks all capabilities including greylisting, conversational whitelisting, fuzzy matches, user settings and neural learning.
+This is the default mode that unlocks all capabilities including greylisting, conversational whitelisting, fuzzy matches, user settings and neural learning. Redis runs as a separate service, `redis-rspamd`, listening on a UNIX socket in /var/lib/rspamd/redis (/var/lib/rspamd/valkey on RHEL 10, which ships Valkey). Its memory is capped at 50% of system memory (256 MB with `has_low_memory`).
 
 ```bash
-cpcmd scope:set cp.bootstrapper rspamd_enabled true
+cpcmd scope:set mail.spam-filter rspamd
 ```
+
+Setting `rspamd_enabled` to true while SpamAssassin remains the spam filter instead runs rspamd in [piggyback mode](Mail.md#selection).
 
 ## Centralized scanning
 
@@ -69,9 +71,16 @@ cpcmd scope:set cp.bootstrapper rspamd_enabled true
 
 ## Training rspamd
 
-By default rspamd piggybacks SpamAssassin. Depending upon mail volume this may take a few hours to a few weeks to develop a healthy model. You can jumpstart this by feeding your existing mail or by using readily available corpuses... corpii... [Corp Por](https://uo.stratics.com/content/basics/spells_archive.shtml)?
+In piggyback mode, rspamd learns from SpamAssassin's verdict on each delivered message: messages scoring at least `rspamd_piggyback_learn_spam_threshold` (7.0) are learned as spam and those scoring at most `rspamd_piggyback_learn_ham_threshold` (-0.5) as ham. In standalone mode rspamd autolearns using `rspamd_autolearn_threshold` (`[-2.5, 10]`). Set it to `false` to disable autolearning. Depending upon mail volume this may take a few hours to a few weeks to develop a healthy model. You can jumpstart this by feeding your existing mail or by using readily available corpuses... corpii... [Corp Por](https://uo.stratics.com/content/basics/spells_archive.shtml)?
 
 `rspamc learn_ham` and `rspamc learn_spam` will snarf the mailboxes it's fed learning all messages as ham (non-spam) or spam respectively.
+
+```bash
+# Learn every message in a Maildir folder as spam
+find /home/virtual/site1/fst/home/user/Mail/.Spam/cur -type f -print0 | xargs -0 rspamc learn_spam
+```
+
+Mail delivered to the local aliases `learn_spam` and `learn_ham` is piped to `rspamc` as well. These aliases exist while rspamd is enabled, and the `site_blackhole` alias points to `learn_spam` when rspamd is the spam filter.
 
 ### Corpus list
 
@@ -88,10 +97,56 @@ You can enable learning mail sent to Trash as spam with the following:
 cpcmd scope:set cp.bootstrapper dovecot_learn_spam_folder '{{ dovecot_imap_root }}Trash'
 ```
 
-::: details Jinja templates
+:::: details Jinja templates
 ::: v-pre
-"{{ ... }}" is a Jinja construct used for denote variable expansion in Bootstrapper and must be included. By default the IMAP prefix is "INBOX.".
+`{{ ... }}` is a Jinja construct used to denote variable expansion in Bootstrapper and must be included. By default the IMAP prefix is "INBOX.".
 :::
+::::
+
+See [Dovecot.md](Dovecot.md#training-email) for additional learning behavior.
+
+## Action thresholds
+
+Actions are evaluated in order of score. Values differ depending upon whether rspamd is the spam filter (standalone) or piggybacking SpamAssassin.
+
+| Action          | Standalone | Piggyback | Variable                                                 |
+| --------------- | ---------- | --------- | -------------------------------------------------------- |
+| Greylist        | 4          | 10        | `rspamd_greylist_score`, `rspamd_greylist_piggyback_score` |
+| Rewrite subject | 8          | not rewritten | `rspamd_rewrite_subject_score`, set by `mail.spam-threshold` when rspamd is the spam filter |
+| Reject          | 20         | 25        | `rspamd_reject_score`, `rspamd_reject_piggyback_score`     |
+
+![rspamd verdicts](./images/rspamd-verdicts.svg)
+
+Rejected mail is refused during the SMTP session. Greylisted senders are asked to retry after `rspamd_greylist_timeout` (300 seconds). Once a sender retries, it is remembered for `rspamd_greylist_expire` (5 days). Senders that fail DMARC with a reject policy are rejected. Set `rspamd_dmarc_reject` to false to quarantine these messages instead. Greylisting requires Redis.
+
+Messages that pass rspamd are delivered with `X-Spam-Flag` and `X-Spam-Score` headers. [maildrop](LDA.md) uses these headers to file mail into the Spam folder or discard it according to `mail.spam-deletion-threshold`.
+
+## Outbound filtering
+
+rspamd runs as a milter for both inbound SMTP and mail submitted locally through sendmail or PHP's `mail()` (`rspamd_filter_outbound`). Authenticated senders are rate-limited per username with a bucket of `rspamd_max_24h_email` (4000) messages that drains at `rspamd_max_1h_email` (1000) messages per hour. RBL checks are skipped for authenticated users.
+
+```bash
+cpcmd scope:set cp.bootstrapper rspamd_max_24h_email 10000
+cpcmd scope:set cp.bootstrapper rspamd_max_1h_email 2500
+upcp -sb mail/rspamd
+```
+
+## Web interface
+
+rspamd's web interface is available to the administrator under **Mail** > **rspamd** in the panel. The controller listens on 127.0.0.1:11334. Its password is managed by ApisCP and may be changed with `cpcmd spamfilter:set-controller-password NEWPASSWORD`.
+
+## Additional tuneables
+
+| Variable                          | Default | Purpose |
+| --------------------------------- | ------- | ------- |
+| `rspamd_worker_process_count`     | 1       | Normal worker processes. Raise on servers with many CPUs |
+| `rspamd_fuzzy_worker_process_count` | 1     | Fuzzy hash worker processes |
+| `rspamd_logging_level`            | info    | Log verbosity |
+| `rspamd_use_spamassassin_rules`   | false   | Load SpamAssassin rulesets into rspamd. Suitable for low volume |
+| `rspamd_enable_neural_training`   | true with Redis | Neural network learning. CPU intensive |
+| `rspamd_experimental`             | false   | Install from rspamd's experimental repository |
+
+Additional rspamd module settings may be merged in with `rspamd_XXX_custom_config` dictionaries, where XXX is the name of the managed file in /etc/rspamd/local.d without ".conf", e.g. `rspamd_neural_custom_config` for neural.conf or `rspamd_actions_custom_config` for actions.conf.
 
 ## DKIM signing
 **New in 3.2.20**
@@ -104,7 +159,9 @@ Two components are required for DKIM:
 - valid DNS TXT record named as `<SELECTOR>._domainkey`
 - `DKIM-Signature` header that stores a signature of one or more headers in their original form
 
-A **selector** may be any alphanumeric sequence of at least 1 and fewer than 16 characters. Selector names are encoded in `DKIM-Signature` as the `s=` parameter. A default selector named `dkim` is used. A new selector may be created using `dkim:roll($selector = null)` *omitting selector adds a digit to the selector name*. Rolling a selector creates a new selector, but does not delete the previous selector. This previous selector may be expired (deleted from DNS) using `dkim:expire($selector)`. 
+A **selector** may be any alphanumeric sequence of 1 to 16 characters. Selector names are encoded in `DKIM-Signature` as the `s=` parameter. A default selector named `dkim` is used. A new selector may be created using `dkim:roll($selector = null)` *omitting selector adds a digit to the selector name*. Rolling a selector creates a new selector, but does not delete the previous selector. This previous selector may be expired (deleted from DNS) using `dkim:expire($selector)`. The active selector cannot be expired.
+
+A single server-wide key signs mail for all domains; per-site keys are not supported. Only the administrator may roll or expire it. Sites may use `dkim:key` and `dkim:selector` to view the public key and active selector, and `dkim:enable` or `dkim:disable` to add or remove the DKIM record from their DNS zones.
 
 Selectors should be rotated periodically - every 6 months at most and previous selectors should be expired after 7 days.
 

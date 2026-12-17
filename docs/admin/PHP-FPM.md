@@ -47,14 +47,14 @@ All PHP-FPM pools are managed through systemd using socket activation. When a re
 
 ### Configuration
 
-The default PHP interpreter may be changed using the `apache.php-version` [Scope](Scopes.md). Additional configuration flags may be specified by setting `phpXX_build_flags` in Bootstrapper where XX is \<MAJOR>\<MINOR> (`cp.bootstrapper`is a Scope to facilitate interaction). Alternatively `php_build_flags` may be set, which applies to all PHP builds.
+The default PHP interpreter may be changed using the `php.version` [Scope](Scopes.md) (`apache.php-version` is an alias). The system version is stored as Bootstrapper variable `system_php_version`, default 8.4. Changing it rebuilds PHP along with its extensions and configuration; selecting an end-of-life release emits a warning. If the version is already installed as a multiPHP build, it is removed from multiPHP. Additional configuration flags may be specified by setting `phpXX_build_flags` in Bootstrapper where XX is \<MAJOR>\<MINOR> (`cp.bootstrapper`is a Scope to facilitate interaction). Alternatively `php_build_flags` may be set, which applies to all PHP builds.
 
 ```bash
 # Enable PCNTL extension, signal and process handling for use with Laravel Horizon
 # Assuming PHP 7.4 is installed, configuration will apply to this build.
 cpcmd scope:set cp.bootstrapper php74_build_flags "--enable-pcntl"
 # Force rebuild. This implicitly sends php_force_build=true to bootstrap.yml
-cpcmd scope:set apache.php-version 7.4
+cpcmd scope:set php.version 7.4
 ```
 
 ### Installing modules
@@ -88,6 +88,13 @@ upcp -sb php/install-extensions
 ::: danger
 This task runs as root. Be sure you trust module sources.
 :::
+
+ionCube Loader and SourceGuardian are toggled by dedicated Bootstrapper variables, `php_install_ioncube` and `php_install_sourceguardian` (both default false). Loaders are installed into the PHP filesystem template. ionCube is skipped for PHP 8.0.
+
+```bash
+cpcmd scope:set cp.bootstrapper php_install_ioncube true
+upcp -sb apnscp/php-filesystem-template
+```
 
 By convention ApisCP will use the basename up to the first character in the set `:-.` as the module name. In the above example, `php-memcached` module configuration would be saved as "php.ini" in FST/siteinfo/etc/phpXX.d/. You can override this behavior using **dense extension format**.
 
@@ -126,7 +133,13 @@ Switching an account over is a breeze! Flip the `apache,jail` setting to enable 
 EditDomain -c apache,jail=1 -D domain.com
 ```
 
+::: tip php service group
+Newer platforms move PHP-FPM settings to the `php` service group: `apache,jail` is forwarded to `php,enabled` and `apache,webuser` to `php,user`. `php,maxpools` (default 1) caps the number of pools per account. Old names continue to work on these platforms.
+:::
+
 To set the default going forward, either make the adjustment in a plan via `./artisan opcenter:plan` or set the default FPM behavior, `cpcmd scope:set cp.config httpd use_fpm true`. All new accounts created will use PHP-FPM by default.
+
+`php.fpm` Scope controls whether PHP is built with FPM support at all (Bootstrapper `php_build_fpm`). Disabling it falls back to mod_php (ISAPI) and warns if sites are still jailed.
 
 To perform an en-masse edit:
 
@@ -157,7 +170,7 @@ EditDomain -c apache,webuser=myadmin -D mydomain.com
 EditDomain -c apache,webuser="$(get_config mydomain.com siteinfo admin_user)" -D mydomain.com
 ```
 
-ApisCP will change ownership on all files matching the previous user ("apache") to the new user "myadmin". Ownership change from a system user to an account user is an irreversible process. Now, files created by the web server will be under the account username. *Should and weakness exist* in any web app on the account that allows an attacker to run arbitrary code, then the attacker now has unrestricted access to all users on the account.
+Pool ownership may also be changed through the API, `cpcmd -d mydomain.com php:pool-change-owner myadmin`. Changing ownership requires *[httpd]* => *fpm_user_change* (default true). ApisCP will change ownership on all files matching the previous user ("apache") to the new user "myadmin". Ownership change from a system user to an account user is an irreversible process. Now, files created by the web server will be under the account username. *Should and weakness exist* in any web app on the account that allows an attacker to run arbitrary code, then the attacker now has unrestricted access to all users on the account.
 
 This is an extremely dangerous configuration that should be avoided at all costs.
 
@@ -226,9 +239,20 @@ systemctl start php-fpm
 ```
 
 ### Service relationship
-Both *php-fpm* and *php-fpm-siteXX* represent one-way bindings to the respective pools. The full service name, *php-fpm-siteXX-domain* consists of 2 parts, a socket-activated service ending in *.socket* that spawns the PHP-FPM pool that shares the same name once activity arrives on that socket from Apache.
+Both *php-fpm* and *php-fpm@siteXX* represent one-way bindings to the respective pools. The full service name, *php-fpm@siteXX-domain* consists of 2 parts, a socket-activated service ending in *.socket* that spawns the PHP-FPM pool that shares the same name once activity arrives on that socket from Apache. Sockets listen on `/run/php-fpm/siteXX-domain.socket`.
 
-Restarting *php-fpm.service* will restart all PHP-FPM pools previously running, however, will leave dormant pools inactive. Likewise the same treatment is applied to *php-fpm-siteXX.service* but only to pools belonging to that site. Restarting *php-fpm-siteXX-domain.socket* will restart the similarly named service if it was previously listening or re-enable the socket listener if previously deactivated via a `stop` command (`systemctl stop php-fpm`). Starting *php-fpm@siteXX-domain.service* will unconditionally start the PHP-FPM pool without waiting for activity from the named *.socket*.
+Restarting *php-fpm.service* will restart all PHP-FPM pools previously running, however, will leave dormant pools inactive. Likewise the same treatment is applied to *php-fpm@siteXX.service* but only to pools belonging to that site. Restarting *php-fpm@siteXX-domain.socket* will restart the similarly named service if it was previously listening or re-enable the socket listener if previously deactivated via a `stop` command (`systemctl stop php-fpm`). Starting *php-fpm@siteXX-domain.service* will unconditionally start the PHP-FPM pool without waiting for activity from the named *.socket*.
+
+::: tip Unit names before 3.2.49
+Earlier releases named units *php-fpm-siteXX* and *php-fpm-siteXX-domain*. Substitute accordingly on older platforms.
+:::
+
+```bash
+# List all pools and their state
+systemctl list-units 'php-fpm@*'
+# Pool status from the API
+cpcmd -d domain.com php:pool-status
+```
 
 ![Propagation relation between different services](./images/php-fpm-service-relationship.svg)
 
@@ -302,7 +326,7 @@ The following table summarizes inheritance behavior for PHP directives. All loca
 | `siteXX/fst/etc/php.ini`                  | admin, site |          | Copy-up from FST. Requires chown for site edit.              |
 | `siteXX/fst/etc/php-fpm.d/sites`          | admin, site |    X     | [Service configuration](#service-configuration). Cannot override php_admin directives. |
 | `resources/templates/apache/php/partials` | admin       |    X     | [Service templates](#service-templates). Intended for creation-time configuration. Overrides php_admin. |
-| `siteXX/info/php-policy.xml`              | admin       |    X     | [Policy Maps](#policy-maps). Mixed configuration. Can override php_admin if templated. |
+| `siteXX/info/php-policy.yml`              | admin       |    X     | [Policy Maps](#policy-maps). Mixed configuration. Can override php_admin if templated. |
 | `DOCROOT/.user.ini`                       | site        |          | [User overrides](#user-overrides). 5 minute reload interval. Cannot override php_admin. |
 
 
@@ -494,7 +518,7 @@ EditDomain --all
 
 ## Multiversion PHP
 
-Multiversion comes in two flavors, native (also called "multiPHP") and Remi, named after the eponymous author that maintains the Remi build system.
+Multiversion comes in two flavors, native (also called "multiPHP") and Remi, named after the eponymous author that maintains the Remi build system. Versions 5.6 through 8.5 are recognized; releases past their end-of-life date (e.g. 8.1 after December 31, 2025) emit a warning when selected.
 
 ### Native builds
 
@@ -551,7 +575,7 @@ upcp -sb --var=php_version=7.4 php/install-extensions
 
 ### Remi builds
 
-For easier package-based multiPHP management, ApisCP includes support for [Remi PHP](https://rpms.remirepo.net/). If installing on CentOS or RedHat 8, change "7" to "8".
+For easier package-based multiPHP management, ApisCP includes support for [Remi PHP](https://rpms.remirepo.net/). The command below selects the release matching the installed RHEL-compatible OS.
 
 ```bash
 yum install http://rpms.remirepo.net/enterprise/remi-release-$(rpm -E '%{rhel}').rpm
@@ -632,6 +656,19 @@ Use `cpcmd -d domain.com php:pool-set-version $VERSION` to set the pool version 
 
 Likewise end-users may adjust their pools via **Web** > **PHP Pools**. Pools may be restricted using a [policy map](#policy-maps).
 
+Other pool methods useful for administration:
+
+| Method | Purpose |
+| ------ | ------- |
+| php:pool-status([$pool]) | Worker counts and request metrics reported to systemd |
+| php:pool-info([$pool]) | systemd unit status for the pool |
+| php:pool-get-version([$pool]) | Active PHP version |
+| php:pool-owner([$pool]) | User the pool runs as |
+| php:pool-restart([$pool]) | Restart a pool |
+| php:pool-set-state($pool, $state) | stop, start, restart, or reload |
+| php:pool-cache-status([$pool]) | OPcache statistics |
+| php:migrate-directives($host, [$path, $from]) | Convert PHP directives between .htaccess (`isapi`) and .user.ini (`fpm`) |
+
 #### Manual
 
 ::: warning Override precedence
@@ -640,7 +677,7 @@ Manually setting PHP versions takes precedence over the API. This may be useful 
 
 ##### Native
 
-In /etc/systemd/system, create a directory named after the pool and suffixed with ".d". Pools are named php-fpm@siteXX-NAME. For example, to override pool named apis.com on site1, create a directory named *php-fpm@site1-apis.com.d/* and a file named "override.conf".
+In /etc/systemd/system, create a directory named after the pool unit and suffixed with ".service.d". Pools are named php-fpm@siteXX-NAME. For example, to override pool named apis.com on site1, create a directory named *php-fpm@site1-apis.com.service.d/* and a file named "override.conf".
 
 `systemctl edit php-fpm@site1-apis.com` is equivalent to the above operation.
 
@@ -660,7 +697,7 @@ systemctl restart php-fpm@site1-apis.com
 
 ##### Remi
 
-In /etc/systemd/system, create a directory named after the pool and suffixed with ".d". Pools are named php-fpm@siteXX-NAME. For example, to override pool named apis.com on site1, create a directory named *php-fpm\@site1-apis.com.d/* and a file named "override.conf".
+In /etc/systemd/system, create a directory named after the pool unit and suffixed with ".service.d". Pools are named php-fpm@siteXX-NAME. For example, to override pool named apis.com on site1, create a directory named *php-fpm\@site1-apis.com.service.d/* and a file named "override.conf".
 
 `systemctl edit php-fpm@site1-apis.com` is equivalent to the above operation.
 
@@ -697,12 +734,16 @@ A policy map remembers what PHP version is assigned to a given pool or account a
 
 ```yaml
 global:
+  # Settings that applies to all pools of an account
+  #
   # defaults to system version
   # Bootstrapper value: system_php_version
   version:
   # Max PHP-FPM workers
   # PHP-FPM value: pm.max_children
   workers: {{ max(NPROC+2, 5) }}
+  # Manager governor: static, ondemand, or dynamic
+  governor: ondemand
   # Max idle duration before a PHP-FPM worker quits
   # PHP-FPM value: pm.process_idle_timeout
   idle_timeout: 60s
@@ -715,6 +756,13 @@ global:
   # Connection timeout
   # Apache value: <Proxy acquire=n>
   connect: 5s
+  resources:
+    # Max file that may be created by PHP-FPM. Intended as a stop-gap
+    # for runaway resource consumption, such as broken logging. May be raised as needed to
+    # allow large backup export/import. idle_timeout likely must be increased as well.
+    file_size: "4G"
+    # Tendency for OS to terminate process during OOM stress
+    oom_adjust: 500
   # All php_admin settings - cannot be overrode
   php_settings:
     # Maximum memory *per* PHP-FPM worker (keep low!)
@@ -726,6 +774,13 @@ global:
   # which has limited storage.
   # When unset defaults to [httpd] => fpm_privatetmp
   privatetmp:
+  log:
+    # Default log level. Possible values: alert, error, warning, notice, debug. Default value: error.
+    level: error
+    # Time in seconds to denote a request as slow.
+    slow_threshold: 0
+    # Optional path to log slow requests
+    slow_log:
 pools:
   # Per-pool configuration is not supported yet!
   # "mydomain.com":
@@ -739,6 +794,13 @@ blacklist:
 # Omit to allow all versions
 whitelist:
 ```
+
+Notable keys:
+
+- **governor**: process manager, `ondemand` (default), `dynamic`, or `static`. Static pools spawn all *workers* at start; pair with `cgroup,memory`.
+- **resources.file_size**: largest file PHP-FPM may create, systemd `LimitFSIZE=` (default 4G). Raise for large backup imports along with *idle_timeout*.
+- **resources.oom_adjust**: systemd `OOMScoreAdjust=` for pool processes (default 500, preferred victim over system services).
+- **log.level**, **log.slow_threshold**, **log.slow_log**: PHP-FPM log level (default `error`), `request_slowlog_timeout` in seconds, and the slow log path. Slow logging is only configured when *slow_log* is set. Paths are relative to the account root and must be writable by the pool owner.
 
 As this is a Blade template, it's also possible to template the configuration.
 
@@ -805,7 +867,7 @@ cpcmd php:pool-set-policy site1 php_settings.memory_limit 512M
 
 ### Updating
 
-Run `php/composer` with `composer_keep_updates=true` to force a manual update of Composer. Composer may be periodically updated every platform scrub by setting this value in `apnscp-vars-runtime.yml`. A Scope is provided to make this easier.
+Run `php/composer` with `composer_keep_updated=true` to force a manual update of Composer. Composer may be periodically updated every platform scrub by setting this value in `apnscp-vars-runtime.yml`. A Scope is provided to make this easier.
 
 ```bash
 # Update one-time
@@ -819,12 +881,12 @@ cpcmd scope:set php.composer-autoupdate true
 
 ### Pool fails to start
 
-Pools use socket activation to start. When activity comes across `/run/php-fpm/siteXX-pool-name.socket`, the corresponding service, `php-fpm-siteXX-pool-name` is started using systemd. systemd has a hold-off period that marks a pool as failed if more than 3 restarts occur within a 15 second interval. Restrictions are in place to avoid unintended denial of service attacks. systemd does not provide a means to restart these pools once deactivated either, requiring manual intervention within the panel to restart.
+Pools use socket activation to start. When activity comes across `/run/php-fpm/siteXX-pool-name.socket`, the corresponding service, `php-fpm@siteXX-pool-name` is started using systemd. systemd has a hold-off period that marks a pool as failed if more than 3 starts occur within a 30 second interval (`StartLimitBurst=3`, `StartLimitInterval=30s`, `RestartSec=3s`). Pools must also notify the systemd watchdog within 90 seconds (`WatchdogSec=1m30s`); a hung pool is killed and restarted. Restrictions are in place to avoid unintended denial of service attacks. systemd does not provide a means to restart these pools once deactivated either, requiring manual intervention within the panel to restart.
 
 Validate the concern that caused the pool not to start.
 
 ```bash
-journalctl -n20 -u php-fpm-siteXX-domain.com
+journalctl -n20 -u php-fpm@siteXX-domain.com
 # Look for timestamps of failures, e.g.
 # Nov 22 20:11:59 test3.apisnetworks.com php-fpm[7199]: [22-Nov-2020 20:11:59] WARNING: Nothing matches the include pattern '/etc/php-fpm.d/*.conf' from /etc/php-fpm.d/sites/apisnetworks.test.conf at line 53.
 # Nov 22 20:11:59 test3.apisnetworks.com php-fpm[7199]: [22-Nov-2020 20:11:59] ERROR: Unable to write to the PID file.: Disk quota exceeded (122)
@@ -837,7 +899,7 @@ journalctl -n20 -u php-fpm-siteXX-domain.com
 # Nov 22 20:11:59 test3.apisnetworks.com systemd[1]: php-fpm-site193-apisnetworks.test.service failed.
 ```
 
-Correct the underlying cause to remedy the problem. In this case increase disk quota: `EditDomain -c diskquota,quota=10000 -D apisnetworks.test`.
+Correct the underlying cause to remedy the problem. In this case increase disk quota: `EditDomain -c diskquota,quota=10000 -D apisnetworks.test`. Then clear the failed state, `systemctl reset-failed 'php-fpm@siteXX*'`, and restart the pool, `systemctl restart php-fpm@siteXX`.
 
 ::: tip Scroll up
 PHP-FPM will attempt to restart 3 times logging each failure. Because of this behavior the root cause may not be immediately apparent in the last 13 lines (*4 diagnostic lines per failure + 1 final failure*).
@@ -847,7 +909,7 @@ PHP-FPM will attempt to restart 3 times logging each failure. Because of this be
 
 `systemctl list-sockets --state=failed php-fpm* ` displays all failed sockets, which can be due to the PHP-FPM service failing to start or socket failing to start.
 
-`journalctl -n20 -u php-fpm-siteXX-NAME.service` from the **ACTIVATES** column will give more information up to the last 20 lines as noted above in "[Pool fails to start](#pool-fails-to-start)".
+`journalctl -n20 -u php-fpm@siteXX-NAME.service` from the **ACTIVATES** column will give more information up to the last 20 lines as noted above in "[Pool fails to start](#pool-fails-to-start)".
 
 ## Version history
 

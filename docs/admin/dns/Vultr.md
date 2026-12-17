@@ -1,14 +1,14 @@
 # Vultr DNS Provider
 
-This is a drop-in provider for [apnscp](https://apnscp.com) to enable DNS support for accounts that use Vultr. This provider is built into apnscp.
+This is a drop-in provider for [ApisCP](https://apiscp.com) to enable DNS support for accounts that use Vultr. This provider is built into ApisCP.
 
 ## Configuring
 
 ```bash
-EditDomain -c dns,provider=vultr-c dns,key=abcdef1234567890 domain.com
+EditDomain -c dns,provider=vultr -c dns,key=ABCDEF1234567890 domain.com
 ```
 
-Where the key is created within Vultr. Your API key is available within your [Member's Area](https://my.vultr.com/settings/#settingsapi).
+Where the key is created within Vultr. Your API key is available within your [Member's Area](https://my.vultr.com/settings/#settingsapi). Keys are uppercase alphanumeric; ApisCP uses the Vultr v2 API (`https://api.vultr.com/v2/`). A 403 response during validation is reported as "invalid key"; any other failure reports the HTTP status.
 
 ### Whitelisting IP access
 Vultr uses an IP whitelist to restrict API usage. Within the Member's Area, go to **Account** > **API** > **Access Control**. Add the IPv4 address or if IPv4 access is disabled on the machine, IPv6 to the list of authorized subnets.
@@ -27,14 +27,14 @@ Leave the subnet mask (/32) as-is. This is part of CIDR notation to expand the m
 
 ### Setting as default
 
-Vultr may be configured as the default provider for all sites using the `dns.default-provider` [Scope](https://gitlab.com/apisnetworks/apnscp/blob/master/docs/admin/Scopes.md). When adding a site in Nexus or [AddDomain](https://hq.apnscp.com/working-with-cli-helpers/#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
+Vultr may be configured as the default provider for all sites using the `dns.default-provider` [Scope](../Scopes.md). When adding a site in Nexus or [AddDomain](../Plans.md#adddomain) the key will be replaced with "DEFAULT". This is substituted automatically on account creation.
 
 In a multi-user environment, [Keyring](../Authentication.md#keyring) usage is necessary to protect users from accessing the password. When setting this value using the dns.default-provider-key in 3.2.42+, this value is automatically encoded as a Keyring value. Automatic wrapping as a Keyring object may be altered by changing **[auth]** => *keyring_provider_types*.
 
 ```bash
 cpcmd scope:set dns.default-provider vultr
 # Note, this method is insecure prior to 3.2.42, see below!
-cpcmd scope:set dns.default-provider-key 'abcdef1234567890'
+cpcmd scope:set dns.default-provider-key 'ABCDEF1234567890'
 ```
 
 ::: warning 
