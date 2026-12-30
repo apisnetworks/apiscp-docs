@@ -25,7 +25,7 @@ upcp -b
 
 ## Important changes
 
-- [rspamd](https://hq.apnscp.com/filtering-spam-with-rspamd/) + [SRS](http://www.openspf.org/SRS) support. SRS reforms a forwarded email's envelope to match the forwarding server. Fixes DKIM/SPF problems with forwarded messages
+- [rspamd](https://hq.apnscp.com/filtering-spam-with-rspamd/) + [SRS](https://intodns.ai/learn/sender-rewriting-scheme) support. SRS reforms a forwarded email's envelope to match the forwarding server. Fixes DKIM/SPF problems with forwarded messages
 - Virus scan support in **Web** > **Web Apps** when `clamav_enabled` [is set](https://github.com/apisnetworks/apnscp-playbooks#low-memory-mode)
 - `upcp` supports running components, e.g. `upcp -b mail/rspamd`
 - mod_evasive configuration scope, `cpcmd config_get apache.evasive`
