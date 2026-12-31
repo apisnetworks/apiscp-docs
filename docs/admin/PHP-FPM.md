@@ -725,7 +725,7 @@ PHP runtimes are located in `php<MAJOR><MINOR>-runtime` packages. `php<MAJOR><MI
 
 SCL collection configuration is defined in /etc/scl/conf. Remi PHP versions are named php\<MAJOR>\<MINOR>.
 
-### Command-line versions (php-env)
+### php-env
 
 **New in 3.3.0**
 
@@ -814,7 +814,28 @@ PHPENV_DEBUG=1 php artisan migrate
 # php: 8.2 (set by /var/www/myapp/.php-version) -> /.socket/php/multiphp/native/8.2/bin/php
 ```
 
+#### Pool interaction
+
+A pool that uses the system version starts `/usr/sbin/php-fpm`, which is the shim. The pool version is passed as `PHP_VERSION` in its systemd service. Pools that use a multiPHP version start that binary directly.
+
+PHP-FPM clears its environment before handling requests, so `PHP_VERSION` is not seen by commands a PHP application starts with `exec()` or `proc_open()`. These are resolved by `.php-version` instead. For this reason, when a hostname is assigned to a named pool with `php:pool-assign` or `php:pool-create`, the pool version is written to `.php-version` in its document root. The file is removed when the hostname returns to the default pool or the pool is deleted.
+
+```bash
+cpcmd -d domain.com php:pool-create legacy '[version:7.4]'
+cpcmd -d domain.com php:pool-assign old.domain.com legacy
+# .php-version in the document root of old.domain.com now contains "7.4"
+```
+
+::: warning Managed file
+`.php-version` in the document root of a hostname assigned to a named pool is overwritten on assignment and deleted on release. Place a `.php-version` in a subdirectory to use a different version on the command-line.
+:::
+
+::: tip Default pool takes precedence
+Changing the default pool to a native multiPHP version with `php:pool-set-version` links that version into `/usr/local/bin`, which is ahead of `/usr/bin` in PATH. `php` then always runs the default pool version. Call `/usr/bin/php` to use `php-env` on these accounts.
+:::
+
 ## Policy maps
+
 **New in 3.2.18**
 
 A policy map remembers what PHP version is assigned to a given pool or account as well as setting several important parameters. Each policy map is generated from a template and saved to the account under `siteXX/info/php-policy.yml`. When hand-editing a policy, run `EditDomain --reconfig siteXX` to regenerate its configuration as well as restart PHP-FPM.
