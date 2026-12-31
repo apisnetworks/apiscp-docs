@@ -725,6 +725,95 @@ PHP runtimes are located in `php<MAJOR><MINOR>-runtime` packages. `php<MAJOR><MI
 
 SCL collection configuration is defined in /etc/scl/conf. Remi PHP versions are named php\<MAJOR>\<MINOR>.
 
+### Command-line versions (php-env)
+
+**New in 3.3.0**
+
+PHP-FPM pools determine which interpreter serves a web request. `php-env` extends that choice to the command-line: it is a per-directory version shim in the spirit of pyenv, rbenv, and nvm that selects an interpreter each time `php` is run from a terminal, cron job, or a subprocess started by a PHP application.
+
+Within an account, the following binaries are symbolic links to `/.socket/php/usr/bin/php-env`. The shim determines which tool to run from the name it was called as.
+
+| Path              | Tool                       |
+| ----------------- | -------------------------- |
+| /usr/bin/php      | CLI interpreter            |
+| /usr/bin/php-cgi  | CGI interpreter            |
+| /usr/bin/phpdbg   | Interactive debugger       |
+| /usr/bin/phpize   | Extension build setup      |
+| /usr/bin/php-config | Build configuration      |
+| /usr/sbin/php-fpm | PHP-FPM daemon             |
+
+`php-env` is installed by the *apnscp/php-filesystem-template* Bootstrapper role. Run `upcp -sb apnscp/php-filesystem-template` to reinstall it.
+
+#### Version resolution
+
+A version is selected from the first match in the following order.
+
+1. `PHP_VERSION` environment variable
+2. `.php-version` in the directory of the script being run, otherwise its nearest parent directory. This applies to `php` only.
+3. `.php-version` in the working directory, otherwise its nearest parent directory
+4. `system`, the PHP release that ships with ApisCP
+
+A version may be specified a few different ways. A leading "php", "php-", or "v" is ignored, thus "php-8.3" and "v8.3" are the same as "8.3".
+
+| Value  | Selects                                                      |
+| ------ | ------------------------------------------------------------ |
+| 8.3    | PHP 8.3                                                      |
+| 8      | Newest installed 8.x release                                 |
+| 8.3.12 | PHP 8.3, patch releases are not installed separately         |
+| system | System PHP in /.socket/php/usr                               |
+
+Versions are looked up in [native](#native-builds) builds followed by [Remi](#remi-builds) collections. A native build is used when a version is installed as both. If the version or the tool within that version is not installed, a warning is emitted and the system version is used instead.
+
+```bash
+PHP_VERSION=7.2 php -v
+# php: version '7.2' is not installed (set by PHP_VERSION); using system
+```
+
+#### Setting a version
+
+`.php-version` contains the version on its own line. Blank lines and lines that begin with "#" are ignored. Create the file at the top of a project to apply the version to all directories beneath it.
+
+```bash
+cd /var/www/myapp
+echo "8.2" > .php-version
+php -v
+# PHP 8.2.36 (cli)
+```
+
+Rule 2 allows a script to run with the correct version no matter where it is called from, which is useful for cron jobs.
+
+```bash
+cd /tmp
+php /var/www/myapp/artisan schedule:run
+# Uses 8.2 from /var/www/myapp/.php-version
+```
+
+A program without a `.php-version` in its parent directories, such as `composer` or `wp`, falls through to rule 3 and uses the version of the project directory it is run from. `PHP_VERSION` overrides both for a single command or, when exported, the remainder of the shell session.
+
+```bash
+PHP_VERSION=8.1 composer install
+```
+
+#### Inspecting
+
+Run `php-env` to report which version would be used in the current directory without running PHP. An optional argument reports on a tool other than php.
+
+```bash
+php-env
+# 8.2 (set by /var/www/myapp/.php-version) -> /.socket/php/multiphp/native/8.2/bin/php
+php-env php-fpm
+# 8.2 (set by /var/www/myapp/.php-version) -> /.socket/php/multiphp/native/8.2/sbin/php-fpm
+cd /tmp ; php-env
+# system (set by default) -> /.socket/php/usr/bin/php
+```
+
+`PHPENV_DEBUG=1` prints the same line on stderr before running the tool.
+
+```bash
+PHPENV_DEBUG=1 php artisan migrate
+# php: 8.2 (set by /var/www/myapp/.php-version) -> /.socket/php/multiphp/native/8.2/bin/php
+```
+
 ## Policy maps
 **New in 3.2.18**
 
@@ -822,7 +911,7 @@ Note the additional spacing after each conditional statement. This is a formatti
 
 ### Policy map API
 
-**New in v3.2.37**
+**New in 3.2.37**
 
 Policies may be viewed per-site but only managed administratively.
 

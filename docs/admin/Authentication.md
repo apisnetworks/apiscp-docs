@@ -84,6 +84,8 @@ Changing a server secret will invalidate all saved passwords as well as invalida
 
 See "[Restricting Authorization](../SECURITY.md#totp)" in SECURITY.md.
 
+The Appliance Administrator must be signed in with TOTP to manage SSH keys for root. See [SSH.md](SSH.md#appliance-administrator-requires-2fa).
+
 
 ## Session lifetime
 

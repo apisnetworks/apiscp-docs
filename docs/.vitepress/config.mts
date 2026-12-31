@@ -74,6 +74,7 @@ const sidebar: Group[] = [
         children: ['admin/Migrations - cPanel', 'admin/Migrations - server'],
       },
       'admin/Authentication',
+      'admin/SSH',
       'admin/Filesystem',
       {
         title: 'DNS',
